@@ -1,14 +1,21 @@
 import Link from "next/link";
 import { getPettyCashBalance, getPettyCashTransactions } from "@/lib/petty-cash";
+import { getSession } from "@/lib/auth";
 import { formatMoney, formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Plus } from "lucide-react";
+import { deletePettyCashEntry } from "@/lib/actions/accounting-actions";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function PettyCashPage() {
-  const [balance, entries] = await Promise.all([getPettyCashBalance(), getPettyCashTransactions(50)]);
+  const [balance, entries, session] = await Promise.all([
+    getPettyCashBalance(),
+    getPettyCashTransactions(50),
+    getSession(),
+  ]);
+  const isAdmin = session?.role === "admin";
 
   return (
     <div>
@@ -46,12 +53,13 @@ export default async function PettyCashPage() {
               <th>Description</th>
               <th>Category</th>
               <th>Amount</th>
+              {isAdmin && <th></th>}
             </tr>
           </thead>
           <tbody>
             {entries.length === 0 && (
               <tr>
-                <td colSpan={5} className="text-center text-gray-400 py-10">
+                <td colSpan={isAdmin ? 6 : 5} className="text-center text-gray-400 py-10">
                   No petty cash activity yet. Use &ldquo;Replenish&rdquo; to record cash sent to the manager, then
                   &ldquo;Add Expense&rdquo; for whatever it gets spent on.
                 </td>
@@ -59,6 +67,7 @@ export default async function PettyCashPage() {
             )}
             {entries.map((e) => {
               const isReplenishment = e.type === "transfer";
+              const boundDelete = deletePettyCashEntry.bind(null, e.id);
               return (
                 <tr key={e.id}>
                   <td>{formatDate(e.date)}</td>
@@ -71,6 +80,28 @@ export default async function PettyCashPage() {
                       {formatMoney(e.amount)}
                     </Badge>
                   </td>
+                  {isAdmin && (
+                    <td>
+                      <div className="flex items-center gap-1 justify-end">
+                        <Link
+                          href={`/accounting/petty-cash/${e.id}/edit`}
+                          className="p-1.5 rounded text-gray-500 hover:text-[--color-primary]"
+                          title="Edit this entry"
+                        >
+                          <Pencil size={14} />
+                        </Link>
+                        <form action={boundDelete}>
+                          <button
+                            type="submit"
+                            className="p-1.5 rounded text-gray-500 hover:text-[--color-danger]"
+                            title="Delete this entry"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </form>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               );
             })}
