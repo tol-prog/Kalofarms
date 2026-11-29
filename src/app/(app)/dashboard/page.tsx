@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db, schema } from "@/db";
-import { and, desc, eq, gte, ilike, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { fetchWeather, weatherLabel } from "@/lib/weather";
 import { getFeedItemIds } from "@/lib/feed-items";
 import { timeAgo, formatNumber, formatDate } from "@/lib/format";
@@ -93,14 +93,37 @@ async function getRecentActivity() {
   return activity;
 }
 
-/** The layer chicken flock — a "livestock" set-record, not a single bird. */
+/**
+ * The layer chicken flock(s) — a "livestock" set-record, not a single bird.
+ *
+ * This used to pick whichever livestock row had "layer" anywhere in its
+ * name, with no regard for whether it was still active. That broke the
+ * moment the farm's real active flock got named after its breed instead
+ * ("Trust Bovans Browns") while an old, long-archived, essentially-empty
+ * record happened to still be named "Layer Chickens" — harvests kept
+ * being logged and credited to inventory correctly (nothing was actually
+ * lost), they just never showed up in this card's "Today" tally, because
+ * it was reading stats for the archived placeholder instead of the real
+ * flock. Matching on "is this chicken batch actually active" instead of
+ * "does its name contain a particular word" is what this card actually
+ * means, and the harvest/mortality totals below are summed across every
+ * active chicken batch (not just one), so a second concurrently-active
+ * batch can never go invisible here the same way.
+ */
 async function getLayerFlock() {
-  const [flock] = await db
+  const activeChickenFlocks = await db
     .select()
     .from(schema.livestock)
-    .where(ilike(schema.livestock.nameOrLabel, "%layer%"))
-    .limit(1);
-  if (!flock) return null;
+    .where(and(eq(schema.livestock.animalType, "Chicken"), eq(schema.livestock.status, "active")))
+    .orderBy(desc(schema.livestock.numberInSet));
+  if (activeChickenFlocks.length === 0) return null;
+
+  // The single flock this card links out to and offers quick actions
+  // (Mortality/Treatment/Weigh) against — the largest active batch, which
+  // in practice is "the" flock whenever there's only one, as there
+  // currently is.
+  const flock = activeChickenFlocks[0];
+  const activeFlockIds = activeChickenFlocks.map((f) => f.id);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -113,7 +136,7 @@ async function getLayerFlock() {
     .from(schema.livestockActivity)
     .where(
       and(
-        eq(schema.livestockActivity.livestockId, flock.id),
+        inArray(schema.livestockActivity.livestockId, activeFlockIds),
         eq(schema.livestockActivity.type, "harvest"),
         eq(schema.livestockActivity.date, today)
       )
@@ -124,7 +147,7 @@ async function getLayerFlock() {
     .from(schema.livestockActivity)
     .where(
       and(
-        eq(schema.livestockActivity.livestockId, flock.id),
+        inArray(schema.livestockActivity.livestockId, activeFlockIds),
         eq(schema.livestockActivity.type, "change_count"),
         eq(schema.livestockActivity.date, today)
       )
@@ -133,7 +156,7 @@ async function getLayerFlock() {
   const [lastTreatment] = await db
     .select()
     .from(schema.livestockActivity)
-    .where(and(eq(schema.livestockActivity.livestockId, flock.id), eq(schema.livestockActivity.type, "treatment")))
+    .where(and(inArray(schema.livestockActivity.livestockId, activeFlockIds), eq(schema.livestockActivity.type, "treatment")))
     .orderBy(desc(schema.livestockActivity.date))
     .limit(1);
 
