@@ -35,6 +35,8 @@ const ACTION_ICONS: Record<string, typeof LogIn> = {
   recipe_unarchived: Archive,
   recipe_made: FlaskConical,
   transaction_created: Receipt,
+  petty_cash_expense_logged: Receipt,
+  petty_cash_replenishment_logged: Receipt,
   order_created: Receipt,
   egg_sale: Egg,
   feed_sale: Wheat,
