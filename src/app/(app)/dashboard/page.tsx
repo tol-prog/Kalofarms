@@ -3,7 +3,8 @@ import { db, schema } from "@/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { fetchWeather, weatherLabel } from "@/lib/weather";
 import { getFeedItemIds } from "@/lib/feed-items";
-import { timeAgo, formatNumber, formatDate } from "@/lib/format";
+import { getPettyCashBalance, getLastPettyCashEntry } from "@/lib/petty-cash";
+import { timeAgo, formatNumber, formatDate, formatMoney } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
 import { IncomeExpenseChart, type MonthlyPoint } from "./income-expense-chart";
 import {
@@ -21,6 +22,7 @@ import {
   FlaskConical,
   Plus,
   Wheat,
+  Wallet,
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -200,13 +202,15 @@ async function getFeedSummary() {
 
 export default async function DashboardPage() {
   const farm = await getFarmSettings();
-  const [weather, alerts, monthly, activity, layer, feed] = await Promise.all([
+  const [weather, alerts, monthly, activity, layer, feed, pettyCashBalance, lastPettyCash] = await Promise.all([
     fetchWeather(farm.latitude ?? 9.0667, farm.longitude ?? 38.4833),
     getInventoryAlerts(),
     getMonthlyIncomeExpense(),
     getRecentActivity(),
     getLayerFlock(),
     getFeedSummary(),
+    getPettyCashBalance(),
+    getLastPettyCashEntry(),
   ]);
 
   const locationLabel = farm.location.split(",")[0];
@@ -228,6 +232,52 @@ export default async function DashboardPage() {
           <ArrowRight size={14} className="ml-auto" />
         </Link>
       )}
+
+      {/* Petty Cash — the balance is the thing that needs to be seen at a
+          glance, so it's a wide, standalone card rather than sharing space
+          with anything else; Add Expense is the one dominant action (the
+          report-an-item flow used constantly), Replenish is a small ghost
+          link next to it, same hierarchy as the Recipes page. */}
+      <div className="kf-card p-5 mb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div
+              className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+              style={{ background: "var(--color-sidebar-active-bg)" }}
+            >
+              <Wallet size={20} className="text-[--color-primary]" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Petty Cash</p>
+              <p
+                className="text-3xl font-bold leading-none mt-1"
+                style={{ color: pettyCashBalance < 0 ? "var(--color-danger)" : "var(--color-app-text)" }}
+              >
+                {formatMoney(pettyCashBalance)}
+              </p>
+              <p className="text-xs text-gray-500 mt-1.5">
+                {lastPettyCash
+                  ? `Last: ${lastPettyCash.description ?? (lastPettyCash.type === "transfer" ? "Replenishment" : "Expense")} · ${timeAgo(
+                      lastPettyCash.date
+                    )}`
+                  : "No activity recorded yet"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <Link href="/accounting/petty-cash/expense" className="kf-btn-primary flex items-center gap-2">
+              <Plus size={16} />
+              Add Expense
+            </Link>
+            <Link href="/accounting/petty-cash" className="kf-btn-ghost">
+              View ledger
+            </Link>
+            <Link href="/accounting/petty-cash/replenish" className="kf-btn-ghost">
+              + Replenish
+            </Link>
+          </div>
+        </div>
+      </div>
 
       {/* Layer Chickens / Feed Production split — the two things staff do most */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
