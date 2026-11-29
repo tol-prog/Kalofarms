@@ -4,8 +4,8 @@ import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
-import { logActivity } from "@/lib/activity-log";
+import { requireUser, requireAdmin } from "@/lib/auth";
+import { logActivity, describeChanges } from "@/lib/activity-log";
 import { PETTY_CASH_METHOD } from "@/lib/petty-cash";
 
 function str(fd: FormData, key: string): string | null {
@@ -143,6 +143,118 @@ export async function createPettyCashReplenishment(formData: FormData) {
       description !== "Petty cash replenishment" ? ` (${description})` : ""
     }.`,
   });
+  revalidatePath("/accounting/petty-cash");
+  revalidatePath("/accounting/transactions");
+  revalidatePath("/dashboard");
+  redirect("/accounting/petty-cash");
+}
+
+/**
+ * Corrects a mistyped amount/date/description/category on an existing petty
+ * cash entry (expense or replenishment) — admin-only, since this is money
+ * already acted on. The entry's type (expense vs. replenishment) is never
+ * changed here: that's a different kind of transaction with different
+ * accounting meaning, so switching one into the other goes through delete +
+ * re-add instead, never a silent type flip on an edit.
+ *
+ * Every edit logs a field-by-field diff to the Activity Log — nothing about
+ * past Activity Log entries is ever touched or removed by this action, so
+ * the full history of what this entry used to say stays intact even after
+ * it's corrected.
+ */
+export async function updatePettyCashEntry(id: string, formData: FormData) {
+  const session = await requireAdmin();
+  const [existing] = await db.select().from(schema.transactions).where(eq(schema.transactions.id, id)).limit(1);
+  if (!existing || existing.paymentMethod !== PETTY_CASH_METHOD) redirect("/accounting/petty-cash");
+
+  const date = str(formData, "date") ?? existing.date;
+  const amount = str(formData, "amount") ?? existing.amount;
+  const description = str(formData, "description");
+  const categoryId = existing.type === "expense" ? str(formData, "categoryId") : null;
+
+  const [oldCategory, newCategory] = await Promise.all([
+    existing.categoryId
+      ? db
+          .select({ name: schema.accountingCategories.name })
+          .from(schema.accountingCategories)
+          .where(eq(schema.accountingCategories.id, existing.categoryId))
+          .then((r) => r[0]?.name ?? null)
+      : Promise.resolve(null),
+    categoryId
+      ? db
+          .select({ name: schema.accountingCategories.name })
+          .from(schema.accountingCategories)
+          .where(eq(schema.accountingCategories.id, categoryId))
+          .then((r) => r[0]?.name ?? null)
+      : Promise.resolve(null),
+  ]);
+
+  await db
+    .update(schema.transactions)
+    .set({ date, amount, description, categoryId })
+    .where(eq(schema.transactions.id, id));
+
+  const changes = describeChanges(
+    { date: existing.date, amount: existing.amount, description: existing.description },
+    { date, amount, description },
+    { date: "Date", amount: "Amount", description: "Description" }
+  );
+  if (oldCategory !== newCategory) {
+    changes.push(`Category: "${oldCategory ?? "(none)"}" → "${newCategory ?? "(none)"}"`);
+  }
+
+  const label = existing.type === "transfer" ? "replenishment" : "expense";
+  await logActivity({
+    userId: session.userId,
+    userName: session.displayName,
+    action: existing.type === "transfer" ? "petty_cash_replenishment_updated" : "petty_cash_expense_updated",
+    description:
+      changes.length > 0
+        ? `${session.displayName} edited a petty cash ${label}: ${changes.join("; ")}.`
+        : `${session.displayName} opened a petty cash ${label} for editing but changed nothing.`,
+  });
+
+  revalidatePath("/accounting/petty-cash");
+  revalidatePath("/accounting/transactions");
+  revalidatePath("/dashboard");
+  redirect("/accounting/petty-cash");
+}
+
+/**
+ * Permanently removes a mis-entered petty cash entry (admin-only). The
+ * transaction row is deleted from the ledger and from every roll-up that
+ * reads it (balance, P&L, Cash Flow) — but every detail of what's being
+ * removed is written to the Activity Log FIRST, in full, so the record of
+ * it having existed is preserved there even though the ledger row itself is
+ * gone. Nothing about any other, earlier Activity Log entry is touched.
+ */
+export async function deletePettyCashEntry(id: string) {
+  const session = await requireAdmin();
+  const [existing] = await db.select().from(schema.transactions).where(eq(schema.transactions.id, id)).limit(1);
+  if (!existing || existing.paymentMethod !== PETTY_CASH_METHOD) redirect("/accounting/petty-cash");
+
+  let categoryName: string | null = null;
+  if (existing.categoryId) {
+    const [cat] = await db
+      .select({ name: schema.accountingCategories.name })
+      .from(schema.accountingCategories)
+      .where(eq(schema.accountingCategories.id, existing.categoryId))
+      .limit(1);
+    categoryName = cat?.name ?? null;
+  }
+
+  const label = existing.type === "transfer" ? "replenishment" : "expense";
+  await db.delete(schema.transactions).where(eq(schema.transactions.id, id));
+
+  await logActivity({
+    userId: session.userId,
+    userName: session.displayName,
+    action: existing.type === "transfer" ? "petty_cash_replenishment_deleted" : "petty_cash_expense_deleted",
+    description: `${session.displayName} deleted a petty cash ${label} of ETB ${existing.amount} dated ${existing.date}${
+      existing.description ? ` (${existing.description})` : ""
+    }${categoryName ? ` — category: ${categoryName}` : ""}. Removed from the ledger; this log entry is the permanent record of it.`,
+  });
+
   revalidatePath("/accounting/petty-cash");
   revalidatePath("/accounting/transactions");
   revalidatePath("/dashboard");
