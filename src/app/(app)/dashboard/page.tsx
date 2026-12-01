@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db, schema } from "@/db";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { fetchWeather, weatherLabel } from "@/lib/weather";
 import { getFeedItemIds } from "@/lib/feed-items";
 import { getPettyCashBalance, getLastPettyCashEntry } from "@/lib/petty-cash";
@@ -23,6 +23,7 @@ import {
   Plus,
   Wheat,
   Wallet,
+  Milk,
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -200,9 +201,69 @@ async function getFeedSummary() {
   };
 }
 
+/**
+ * The two milking dairy cows (CW001, CW002) — called out by internal ID
+ * rather than "any active cattle" because the herd also includes a calf
+ * and a third cow that aren't part of the milking routine this card is
+ * for. Milk is logged through the same generic per-animal "harvest"
+ * activity every other animal already uses (Yield Amount / Yield Unit),
+ * so this card is read-only: it summarizes what's already been logged
+ * and links out to the existing per-animal activity form to log more.
+ */
+async function getDairyCows() {
+  const cows = await db
+    .select()
+    .from(schema.livestock)
+    .where(
+      and(
+        eq(schema.livestock.animalType, "Cattle"),
+        eq(schema.livestock.status, "active"),
+        inArray(schema.livestock.internalId, ["CW001", "CW002"])
+      )
+    )
+    .orderBy(asc(schema.livestock.internalId));
+  if (cows.length === 0) return [];
+
+  const cowIds = cows.map((c) => c.id);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const todaysMilk = await db
+    .select({
+      livestockId: schema.livestockActivity.livestockId,
+      total: sql<string>`coalesce(sum(${schema.livestockActivity.yieldAmount}), 0)`,
+      unit: sql<string>`max(${schema.livestockActivity.yieldUnit})`,
+    })
+    .from(schema.livestockActivity)
+    .where(
+      and(
+        inArray(schema.livestockActivity.livestockId, cowIds),
+        eq(schema.livestockActivity.type, "harvest"),
+        eq(schema.livestockActivity.date, today)
+      )
+    )
+    .groupBy(schema.livestockActivity.livestockId);
+  const todayByCow = new Map(todaysMilk.map((r) => [r.livestockId, r]));
+
+  const recentHarvests = await db
+    .select()
+    .from(schema.livestockActivity)
+    .where(and(inArray(schema.livestockActivity.livestockId, cowIds), eq(schema.livestockActivity.type, "harvest")))
+    .orderBy(desc(schema.livestockActivity.date), desc(schema.livestockActivity.createdAt));
+  const lastByCow = new Map<string, (typeof recentHarvests)[number]>();
+  for (const h of recentHarvests) {
+    if (!lastByCow.has(h.livestockId)) lastByCow.set(h.livestockId, h);
+  }
+
+  return cows.map((cow) => ({
+    cow,
+    today: todayByCow.get(cow.id) ?? null,
+    last: lastByCow.get(cow.id) ?? null,
+  }));
+}
+
 export default async function DashboardPage() {
   const farm = await getFarmSettings();
-  const [weather, alerts, monthly, activity, layer, feed, pettyCashBalance, lastPettyCash] = await Promise.all([
+  const [weather, alerts, monthly, activity, layer, feed, pettyCashBalance, lastPettyCash, dairyCows] = await Promise.all([
     fetchWeather(farm.latitude ?? 9.0667, farm.longitude ?? 38.4833),
     getInventoryAlerts(),
     getMonthlyIncomeExpense(),
@@ -211,6 +272,7 @@ export default async function DashboardPage() {
     getFeedSummary(),
     getPettyCashBalance(),
     getLastPettyCashEntry(),
+    getDairyCows(),
   ]);
 
   const locationLabel = farm.location.split(",")[0];
@@ -481,6 +543,68 @@ export default async function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Dairy Cows — the two milking cows, CW001/CW002. Read-only summary
+          card: logging itself happens on the existing per-animal activity
+          form (reused as-is), this just surfaces what's been recorded. */}
+      {dairyCows.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+          {dairyCows.map(({ cow, today, last }) => (
+            <div key={cow.id} className="kf-card p-5">
+              <div className="flex items-center gap-2.5 mb-4">
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{ background: "var(--color-sidebar-active-bg)" }}
+                >
+                  <Milk size={16} className="text-[--color-primary]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-semibold text-sm">{cow.nameOrLabel}</h2>
+                  <p className="text-xs text-gray-500">
+                    {cow.breed ?? "Dairy cow"}
+                    {cow.internalId ? ` · ${cow.internalId}` : ""}
+                  </p>
+                </div>
+                <Link href={`/livestock/animals/${cow.id}`} className="text-xs font-medium text-[--color-primary] shrink-0">
+                  Open &rarr;
+                </Link>
+              </div>
+
+              <Link
+                href={`/livestock/animals/${cow.id}?type=harvest#record-activity`}
+                className="flex items-center gap-3 rounded-lg px-4 py-3.5 mb-3 text-white"
+                style={{ background: "var(--color-primary)" }}
+              >
+                <Milk size={20} />
+                <div className="flex-1">
+                  <p className="font-semibold text-sm">Log Milk</p>
+                  <p className="text-xs" style={{ color: "rgba(255,255,255,0.85)" }}>
+                    Record today&apos;s milk yield
+                  </p>
+                </div>
+                <ArrowRight size={16} />
+              </Link>
+
+              <div className="border-t pt-3" style={{ borderColor: "var(--color-card-border)" }}>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Today</p>
+                  <p className="text-lg font-semibold leading-none">
+                    {today ? `${formatNumber(today.total)} ${today.unit ?? ""}` : "–"}
+                  </p>
+                </div>
+                <p className="text-xs text-gray-500">
+                  {last
+                    ? `Last recorded: ${formatNumber(last.yieldAmount ?? "0")} ${last.yieldUnit ?? ""} · ${timeAgo(last.date)}`
+                    : "No milk recorded yet"}
+                </p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {cow.lastWeight ? `Last weight: ${formatNumber(cow.lastWeight)} kg` : "No weight recorded"}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
         <div className="kf-card p-5">
