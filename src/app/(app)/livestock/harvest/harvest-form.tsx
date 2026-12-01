@@ -35,9 +35,9 @@ export function HarvestForm({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <StepperInput name="regularEggs" label="Regular eggs" defaultValue={0} />
-        <StepperInput name="oversizedEggs" label="Oversized eggs" defaultValue={0} />
-        <StepperInput name="brokenEggs" label="Broken / cracked" defaultValue={0} danger />
+        <StepperInput name="regularEggs" label="Regular eggs" defaultValue={0} inputStep="any" />
+        <StepperInput name="oversizedEggs" label="Oversized eggs" defaultValue={0} inputStep="any" />
+        <StepperInput name="brokenEggs" label="Broken / cracked" defaultValue={0} danger inputStep="any" />
       </div>
 
       <div>
