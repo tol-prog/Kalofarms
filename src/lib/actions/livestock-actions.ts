@@ -224,9 +224,9 @@ async function recordActivityCore(livestockId: string, formData: FormData, redir
     type: type ?? "note",
     deceasedCount: deceasedCount ? Number(deceasedCount) : null,
     newSetCount: newSetCount ? Number(newSetCount) : null,
-    regularEggs: hasEggBreakdown ? regularEggs : null,
-    oversizedEggs: hasEggBreakdown ? oversizedEggs : null,
-    brokenEggs: hasEggBreakdown ? brokenEggs : null,
+    regularEggs: hasEggBreakdown ? String(regularEggs) : null,
+    oversizedEggs: hasEggBreakdown ? String(oversizedEggs) : null,
+    brokenEggs: hasEggBreakdown ? String(brokenEggs) : null,
     // Keep the generic yield fields in sync so existing summaries (dashboard,
     // reports) that read yieldAmount/yieldUnit keep working for egg harvests too.
     yieldAmount: hasEggBreakdown ? String(totalEggs) : num(formData, "yieldAmount"),
