@@ -101,9 +101,11 @@ export const livestockActivity = pgTable("livestock_activity", {
   yieldUnit: text("yield_unit"),
   // Egg-quality breakdown for poultry harvests (Farmbrite-style). When these
   // are filled in, yieldAmount/yieldUnit above are derived as their sum + "eggs".
-  regularEggs: integer("regular_eggs"),
-  oversizedEggs: integer("oversized_eggs"),
-  brokenEggs: integer("broken_eggs"),
+  // Numeric (not integer) so a fractional tally — e.g. an average across a
+  // flock, or a half-egg correction — can actually be entered and saved.
+  regularEggs: numeric("regular_eggs", { precision: 10, scale: 2 }),
+  oversizedEggs: numeric("oversized_eggs", { precision: 10, scale: 2 }),
+  brokenEggs: numeric("broken_eggs", { precision: 10, scale: 2 }),
   feedInventoryItemId: uuid("feed_inventory_item_id"),
   feedAmount: numeric("feed_amount", { precision: 12, scale: 2 }),
   feedUnit: text("feed_unit"),
