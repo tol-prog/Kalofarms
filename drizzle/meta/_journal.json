@@ -43,6 +43,13 @@
       "when": 1794945399059,
       "tag": "0005_add_recipe_archive_and_transaction_link",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796151240516,
+      "tag": "0006_allow_fractional_egg_counts",
+      "breakpoints": true
     }
   ]
 }
