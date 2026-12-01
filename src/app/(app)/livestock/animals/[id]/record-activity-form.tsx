@@ -56,9 +56,9 @@ export function RecordActivityForm({
             Egg Harvest (leave at 0 if not applicable)
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
-            <StepperInput name="regularEggs" label="Regular eggs" defaultValue={0} />
-            <StepperInput name="oversizedEggs" label="Oversized eggs" defaultValue={0} />
-            <StepperInput name="brokenEggs" label="Broken / cracked" defaultValue={0} danger />
+            <StepperInput name="regularEggs" label="Regular eggs" defaultValue={0} inputStep="any" />
+            <StepperInput name="oversizedEggs" label="Oversized eggs" defaultValue={0} inputStep="any" />
+            <StepperInput name="brokenEggs" label="Broken / cracked" defaultValue={0} danger inputStep="any" />
           </div>
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">
             Or milk / meat / other yield
