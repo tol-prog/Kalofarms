@@ -6,11 +6,21 @@ import { useId, useState } from "react";
 /**
  * A numeric field with +/- buttons AND a directly-editable number input,
  * for fast tally entry (egg counts, mortality, etc.) on mobile.
+ *
+ * `step` is the amount the +/- buttons move by (and, by default, the
+ * native HTML `step` the typed value is validated against). Pass
+ * `inputStep="any"` separately when a field should accept any typed
+ * decimal (e.g. a fractional egg count) while the buttons still move by
+ * whole numbers — without it, a mobile number keyboard rejects a typed
+ * value like "1.5" against the default step of 1 with a native "please
+ * enter a valid value" error, even though nothing stops `step` itself
+ * from being a decimal too.
  */
 export function StepperInput({
   name,
   defaultValue = 0,
   step = 1,
+  inputStep,
   min = 0,
   label,
   danger = false,
@@ -18,6 +28,7 @@ export function StepperInput({
   name: string;
   defaultValue?: number;
   step?: number;
+  inputStep?: number | "any";
   min?: number;
   label?: string;
   danger?: boolean;
@@ -51,7 +62,7 @@ export function StepperInput({
           type="number"
           name={name}
           value={value}
-          step={step}
+          step={inputStep ?? step}
           min={min}
           onChange={(e) => setValue(clamp(e.target.valueAsNumber))}
           className="kf-input text-center font-semibold"
