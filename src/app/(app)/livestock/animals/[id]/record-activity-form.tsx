@@ -66,7 +66,7 @@ export function RecordActivityForm({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="kf-label">Yield Amount</label>
-              <input type="number" step="0.01" name="yieldAmount" className="kf-input" />
+              <input type="number" step="any" name="yieldAmount" className="kf-input" />
             </div>
             <div>
               <label className="kf-label">Yield Unit</label>
