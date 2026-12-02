@@ -50,6 +50,13 @@
       "when": 1796151240516,
       "tag": "0006_allow_fractional_egg_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796237640516,
+      "tag": "0007_egg_counts_whole_numbers",
+      "breakpoints": true
     }
   ]
 }
