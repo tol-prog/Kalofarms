@@ -212,9 +212,20 @@ async function recordActivityCore(livestockId: string, formData: FormData, redir
   const deceasedCount = num(formData, "deceasedCount");
   const newSetCount = num(formData, "newSetCount");
 
-  const regularEggs = Number(num(formData, "regularEggs") ?? "0") || 0;
-  const oversizedEggs = Number(num(formData, "oversizedEggs") ?? "0") || 0;
-  const brokenEggs = Number(num(formData, "brokenEggs") ?? "0") || 0;
+  // Fetched up front (not just after the insert) so egg counts can never be
+  // attributed to a non-chicken animal, however they arrive in formData —
+  // the form only ever sends them for a Chicken, but this keeps the server
+  // itself from mixing an egg harvest into a cow/other animal's yield.
+  const [animal] = await db.select().from(schema.livestock).where(eq(schema.livestock.id, livestockId)).limit(1);
+  const isChickenAnimal = animal?.animalType === "Chicken";
+  const label = animal?.nameOrLabel ?? "livestock";
+
+  // Eggs are whole numbers only — round away any decimal that slips through
+  // (the form's own step="1" already blocks typing one) rather than reject
+  // the submission outright, since a rounded count is still a useful tally.
+  const regularEggs = isChickenAnimal ? Math.round(Number(num(formData, "regularEggs") ?? "0") || 0) : 0;
+  const oversizedEggs = isChickenAnimal ? Math.round(Number(num(formData, "oversizedEggs") ?? "0") || 0) : 0;
+  const brokenEggs = isChickenAnimal ? Math.round(Number(num(formData, "brokenEggs") ?? "0") || 0) : 0;
   const hasEggBreakdown = regularEggs > 0 || oversizedEggs > 0 || brokenEggs > 0;
   const totalEggs = regularEggs + oversizedEggs + brokenEggs;
 
@@ -224,9 +235,9 @@ async function recordActivityCore(livestockId: string, formData: FormData, redir
     type: type ?? "note",
     deceasedCount: deceasedCount ? Number(deceasedCount) : null,
     newSetCount: newSetCount ? Number(newSetCount) : null,
-    regularEggs: hasEggBreakdown ? String(regularEggs) : null,
-    oversizedEggs: hasEggBreakdown ? String(oversizedEggs) : null,
-    brokenEggs: hasEggBreakdown ? String(brokenEggs) : null,
+    regularEggs: hasEggBreakdown ? regularEggs : null,
+    oversizedEggs: hasEggBreakdown ? oversizedEggs : null,
+    brokenEggs: hasEggBreakdown ? brokenEggs : null,
     // Keep the generic yield fields in sync so existing summaries (dashboard,
     // reports) that read yieldAmount/yieldUnit keep working for egg harvests too.
     yieldAmount: hasEggBreakdown ? String(totalEggs) : num(formData, "yieldAmount"),
@@ -259,9 +270,6 @@ async function recordActivityCore(livestockId: string, formData: FormData, redir
       .set({ lastWeight: num(formData, "weight") })
       .where(eq(schema.livestock.id, livestockId));
   }
-
-  const [animal] = await db.select().from(schema.livestock).where(eq(schema.livestock.id, livestockId)).limit(1);
-  const label = animal?.nameOrLabel ?? "livestock";
 
   // Harvested eggs are credited to the shared Eggs inventory item by default
   // (broken eggs are waste, excluded). Sales debit it back — see sales-actions.ts.
@@ -332,6 +340,76 @@ export async function logLayerHarvest(formData: FormData) {
   activityForm.set("regularEggs", num(formData, "regularEggs") ?? "0");
   activityForm.set("oversizedEggs", num(formData, "oversizedEggs") ?? "0");
   activityForm.set("brokenEggs", num(formData, "brokenEggs") ?? "0");
+  if (str(formData, "notes")) activityForm.set("notes", str(formData, "notes")!);
+
+  await recordActivityCore(livestockId, activityForm, "/dashboard");
+}
+
+/**
+ * Dedicated "Log Milk" action for one specific dairy cow (dashboard quick
+ * action, see getDairyCows): yield amount/unit only, no type picker, no egg
+ * fields — the animal is fixed by id, never picked or typed. Delegates to
+ * recordActivityCore so logging works exactly the same as any other harvest
+ * entry (and recordActivityCore's own isChickenAnimal check already keeps
+ * egg fields from ever applying to a cow, independent of this form).
+ */
+export async function logMilk(livestockId: string, formData: FormData) {
+  const activityForm = new FormData();
+  activityForm.set("type", "harvest");
+  activityForm.set("date", str(formData, "date") ?? new Date().toISOString().slice(0, 10));
+  if (str(formData, "yieldAmount")) activityForm.set("yieldAmount", str(formData, "yieldAmount")!);
+  activityForm.set("yieldUnit", str(formData, "yieldUnit") || "liters");
+  if (str(formData, "notes")) activityForm.set("notes", str(formData, "notes")!);
+
+  await recordActivityCore(livestockId, activityForm, "/dashboard");
+}
+
+/**
+ * Dedicated "Mortality" action for one specific flock (dashboard quick
+ * action): deceased count only, no type picker, no unrelated fields. The
+ * rarer "New Set Count (override)" correction stays on the full Record
+ * Activity form, not here.
+ */
+export async function logMortality(livestockId: string, formData: FormData) {
+  const activityForm = new FormData();
+  activityForm.set("type", "change_count");
+  activityForm.set("date", str(formData, "date") ?? new Date().toISOString().slice(0, 10));
+  activityForm.set("deceasedCount", num(formData, "deceasedCount") ?? "0");
+  if (str(formData, "notes")) activityForm.set("notes", str(formData, "notes")!);
+
+  await recordActivityCore(livestockId, activityForm, "/dashboard");
+}
+
+/**
+ * Dedicated "Treatment" action for one specific flock (dashboard quick
+ * action): treatment name + withdrawal date only, no type picker, no
+ * unrelated fields.
+ */
+export async function logTreatment(livestockId: string, formData: FormData) {
+  const activityForm = new FormData();
+  activityForm.set("type", "treatment");
+  activityForm.set("date", str(formData, "date") ?? new Date().toISOString().slice(0, 10));
+  if (str(formData, "treatmentName")) activityForm.set("treatmentName", str(formData, "treatmentName")!);
+  if (str(formData, "withdrawalUntil")) activityForm.set("withdrawalUntil", str(formData, "withdrawalUntil")!);
+  if (str(formData, "notes")) activityForm.set("notes", str(formData, "notes")!);
+
+  await recordActivityCore(livestockId, activityForm, "/dashboard");
+}
+
+/**
+ * Dedicated "Weigh & Feed" action for one specific flock (dashboard quick
+ * action): weight and feed amount together in one save, no type picker, no
+ * unrelated fields. Both are optional — recordActivityCore stores whatever
+ * is present regardless of the activity `type`, so one entry can carry
+ * both without needing two separate saves.
+ */
+export async function logWeightAndFeed(livestockId: string, formData: FormData) {
+  const activityForm = new FormData();
+  activityForm.set("type", "weight");
+  activityForm.set("date", str(formData, "date") ?? new Date().toISOString().slice(0, 10));
+  if (str(formData, "weight")) activityForm.set("weight", str(formData, "weight")!);
+  if (str(formData, "feedAmount")) activityForm.set("feedAmount", str(formData, "feedAmount")!);
+  activityForm.set("feedUnit", str(formData, "feedUnit") || "kg");
   if (str(formData, "notes")) activityForm.set("notes", str(formData, "notes")!);
 
   await recordActivityCore(livestockId, activityForm, "/dashboard");
