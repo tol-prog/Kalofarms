@@ -127,7 +127,7 @@ export default async function AnimalDetailPage({
 
           <div className="kf-card p-5" id="record-activity">
             <h2 className="text-sm font-semibold mb-3">Record Activity</h2>
-            <RecordActivityForm action={boundRecordActivity} defaultType={defaultType} />
+            <RecordActivityForm action={boundRecordActivity} defaultType={defaultType} animalType={animal.animalType} />
           </div>
         </div>
 
@@ -153,6 +153,11 @@ export default async function AnimalDetailPage({
                     </p>
                   ) : null}
                   {a.weight ? <p className="text-gray-600">Weight {a.weight} kg</p> : null}
+                  {a.feedAmount ? (
+                    <p className="text-gray-600">
+                      Fed {a.feedAmount} {a.feedUnit}
+                    </p>
+                  ) : null}
                   {a.treatmentName ? (
                     <p className="text-gray-600">
                       {a.treatmentName}
