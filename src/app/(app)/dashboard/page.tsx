@@ -384,21 +384,21 @@ export default async function DashboardPage() {
 
               <div className="grid grid-cols-3 gap-2 mb-4">
                 <Link
-                  href={`/livestock/animals/${layer.flock.id}?type=change_count#record-activity`}
+                  href={`/livestock/animals/${layer.flock.id}/log-mortality`}
                   className="kf-card flex flex-col items-center gap-1.5 py-3 text-center"
                 >
                   <Skull size={16} className="text-[--color-danger]" />
                   <span className="text-xs font-medium">Mortality</span>
                 </Link>
                 <Link
-                  href={`/livestock/animals/${layer.flock.id}?type=treatment#record-activity`}
+                  href={`/livestock/animals/${layer.flock.id}/log-treatment`}
                   className="kf-card flex flex-col items-center gap-1.5 py-3 text-center"
                 >
                   <Syringe size={16} className="text-[--color-warning]" />
                   <span className="text-xs font-medium">Treatment</span>
                 </Link>
                 <Link
-                  href={`/livestock/animals/${layer.flock.id}?type=weight#record-activity`}
+                  href={`/livestock/animals/${layer.flock.id}/log-weight`}
                   className="kf-card flex flex-col items-center gap-1.5 py-3 text-center"
                 >
                   <Scale size={16} className="text-gray-500" />
@@ -544,9 +544,10 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      {/* Dairy Cows — the two milking cows, CW001/CW002. Read-only summary
-          card: logging itself happens on the existing per-animal activity
-          form (reused as-is), this just surfaces what's been recorded. */}
+      {/* Dairy Cows — the two milking cows, CW001/CW002. Mostly a read-only
+          summary card; "Log Milk" opens a dedicated, minimal form fixed to
+          that one cow (no type picker, no egg fields) rather than the full
+          generic per-animal Record Activity form. */}
       {dairyCows.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
           {dairyCows.map(({ cow, today, last }) => (
@@ -571,7 +572,7 @@ export default async function DashboardPage() {
               </div>
 
               <Link
-                href={`/livestock/animals/${cow.id}?type=harvest#record-activity`}
+                href={`/livestock/animals/${cow.id}/log-milk`}
                 className="flex items-center gap-3 rounded-lg px-4 py-3.5 mb-3 text-white"
                 style={{ background: "var(--color-primary)" }}
               >
