@@ -16,12 +16,20 @@ type ActivityType =
 export function RecordActivityForm({
   action,
   defaultType = "note",
+  animalType,
 }: {
   action: (formData: FormData) => void;
   defaultType?: ActivityType;
+  /** Which fields the Harvest section shows is driven by this, so an egg
+   * count and a milk/meat yield can never be logged on the same activity —
+   * a chicken only ever sees egg boxes, anything else only ever sees the
+   * generic yield fields. Keeps the form from ever producing an activity
+   * that mixes the two for one animal. */
+  animalType: string;
 }) {
   const [type, setType] = useState<ActivityType>(defaultType);
   const today = new Date().toISOString().slice(0, 10);
+  const isChicken = animalType === "Chicken";
 
   return (
     <form action={action} className="space-y-4">
@@ -50,18 +58,23 @@ export function RecordActivityForm({
         </div>
       </div>
 
-      {type === "harvest" && (
+      {type === "harvest" && isChicken && (
         <div className="kf-card p-4" style={{ background: "var(--color-badge-muted-bg)", border: "none" }}>
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">
             Egg Harvest (leave at 0 if not applicable)
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
-            <StepperInput name="regularEggs" label="Regular eggs" defaultValue={0} inputStep="any" />
-            <StepperInput name="oversizedEggs" label="Oversized eggs" defaultValue={0} inputStep="any" />
-            <StepperInput name="brokenEggs" label="Broken / cracked" defaultValue={0} danger inputStep="any" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <StepperInput name="regularEggs" label="Regular eggs" defaultValue={0} />
+            <StepperInput name="oversizedEggs" label="Oversized eggs" defaultValue={0} />
+            <StepperInput name="brokenEggs" label="Broken / cracked" defaultValue={0} danger />
           </div>
+        </div>
+      )}
+
+      {type === "harvest" && !isChicken && (
+        <div className="kf-card p-4" style={{ background: "var(--color-badge-muted-bg)", border: "none" }}>
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">
-            Or milk / meat / other yield
+            Milk / Meat / Other Yield
           </p>
           <div className="grid grid-cols-2 gap-3">
             <div>
