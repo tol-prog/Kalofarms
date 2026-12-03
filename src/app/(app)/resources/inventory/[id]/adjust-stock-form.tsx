@@ -22,12 +22,12 @@ export function AdjustStockForm({
   const [type, setType] = useState<ActionType>("add");
   const [amount, setAmount] = useState("");
   const [price, setPrice] = useState("");
-  // Sold feed is genuinely priced and talked about by the quintal, so that
-  // action defaults to Quintals. Used Internally has always been logged as a
-  // plain kilogram number (no price attached) — default it to Kilograms so
-  // typing the usual kg amount there isn't silently reinterpreted as a much
-  // larger quintal figure.
-  const [amountUnit, setAmountUnit] = useState<"quintal" | "kg">("quintal");
+  // Kilograms is the default for every feed action — both Sold and Used
+  // Internally have always been logged as a plain kilogram number — so
+  // typing the usual kg amount is never silently reinterpreted as a much
+  // larger quintal figure. Quintals stays one tap away in the dropdown for
+  // anyone who genuinely wants to type a quintal figure instead.
+  const [amountUnit, setAmountUnit] = useState<"quintal" | "kg">("kg");
 
   const isKg = /kilogram|^kgs?$/i.test(unit);
   const perQuintal = isKg && (type === "sold" || type === "feeding_consume");
@@ -46,10 +46,10 @@ export function AdjustStockForm({
           onChange={(e) => {
             const newType = e.target.value as ActionType;
             setType(newType);
-            // Re-default the unit picker for whichever action was just
-            // chosen, so switching actions never carries over a stale
-            // Quintals/Kilograms choice from a previous selection.
-            setAmountUnit(newType === "feeding_consume" ? "kg" : "quintal");
+            // Always reset back to Kilograms when the action changes, so
+            // switching actions never carries over a stale Quintals choice
+            // from a previous selection.
+            setAmountUnit("kg");
           }}
         >
           <option value="add">Add</option>
@@ -68,6 +68,7 @@ export function AdjustStockForm({
           <input
             type="number"
             step="0.01"
+            inputMode="decimal"
             name="amount"
             required
             className="kf-input flex-1"
@@ -77,12 +78,12 @@ export function AdjustStockForm({
           {perQuintal && (
             <select
               name="amountUnit"
-              className="kf-input w-32"
+              className="kf-input w-36 shrink-0"
               value={amountUnit}
               onChange={(e) => setAmountUnit(e.target.value as "quintal" | "kg")}
             >
-              <option value="quintal">Quintals</option>
               <option value="kg">Kilograms</option>
+              <option value="quintal">Quintals</option>
             </select>
           )}
         </div>
@@ -120,7 +121,14 @@ export function AdjustStockForm({
       {type !== "sold" && (
         <div>
           <label className="kf-label">Price paid per unit (ETB)</label>
-          <input type="number" step="0.01" name="unitCost" className="kf-input" placeholder="Only used for Add" />
+          <input
+            type="number"
+            step="0.01"
+            inputMode="decimal"
+            name="unitCost"
+            className="kf-input"
+            placeholder="Only used for Add"
+          />
           <p className="text-xs text-gray-400 mt-1">
             Only applied when Action is Add. Remove / Set exact amount / Used Internally change quantity only, never
             cost.
