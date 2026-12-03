@@ -91,13 +91,20 @@ body {
     font-weight: 600;
   }
 
+  /* 2.75rem (44px) min-height on primary/secondary buttons and on
+     .kf-input below matches the standard mobile touch-target minimum,
+     and 1rem (16px) field text avoids iOS Safari's auto-zoom-on-focus —
+     both deliberate so the app reads and behaves like a native mobile
+     app on a phone, not just a shrunk desktop page. */
   .kf-btn-primary {
     background: var(--color-primary);
     color: var(--color-primary-contrast);
-    border-radius: 0.4rem;
-    padding: 0.5rem 1rem;
-    font-size: 0.875rem;
+    border-radius: 0.5rem;
+    padding: 0.75rem 1.25rem;
+    font-size: 1rem;
     font-weight: 600;
+    min-height: 2.75rem;
+    touch-action: manipulation;
     transition: background-color 0.15s ease;
   }
   .kf-btn-primary:hover {
@@ -112,10 +119,12 @@ body {
     background: #ffffff;
     color: var(--color-sidebar-text);
     border: 1px solid var(--color-card-border);
-    border-radius: 0.4rem;
-    padding: 0.5rem 1rem;
-    font-size: 0.875rem;
+    border-radius: 0.5rem;
+    padding: 0.75rem 1.25rem;
+    font-size: 1rem;
     font-weight: 600;
+    min-height: 2.75rem;
+    touch-action: manipulation;
   }
   .kf-btn-secondary:hover {
     background: #f5f7f5;
@@ -146,9 +155,11 @@ body {
 
   .kf-input {
     border: 1px solid var(--color-card-border);
-    border-radius: 0.4rem;
-    padding: 0.45rem 0.7rem;
-    font-size: 0.875rem;
+    border-radius: 0.5rem;
+    padding: 0.65rem 0.75rem;
+    font-size: 1rem;
+    min-height: 2.75rem;
+    touch-action: manipulation;
     background: #fff;
     width: 100%;
   }
@@ -158,10 +169,10 @@ body {
   }
 
   .kf-label {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: #556257;
-    margin-bottom: 0.25rem;
+    margin-bottom: 0.35rem;
     display: block;
   }
 }
