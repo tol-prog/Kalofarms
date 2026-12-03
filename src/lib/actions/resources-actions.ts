@@ -9,6 +9,7 @@ import type { SessionPayload } from "@/lib/session";
 import { logActivity, describeChanges } from "@/lib/activity-log";
 import { findDuplicateStockAdd, isConfirmed, type DuplicateState } from "@/lib/duplicate-check";
 import { animalGroupForFeed, salesCategoryNameForFeed } from "@/lib/feed-attribution";
+import { KG_PER_QUINTAL, checkSaleUnits, checkSmallKgQuantity, round2 } from "@/lib/unit-check";
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);
@@ -389,7 +390,7 @@ async function applyInventoryAdjustment(
             } (now ${next} ${item.unit}).`
           : type === "sold"
             ? `${session.displayName} sold ${amount} ${item.unit} of ${item.name}${notes ? ` to ${notes}` : ""}${
-                salePrice ? ` at ETB ${salePrice}/${item.unit} (total ETB ${Math.round(amount * salePrice * 100) / 100})` : ""
+                salePrice ? ` at ETB ${salePrice}/quintal (total ETB ${round2((amount / KG_PER_QUINTAL) * salePrice)})` : ""
               } (now ${next} ${item.unit}).`
             : `${session.displayName} ${type === "add" ? "added" : "removed"} ${amount} ${item.unit} ${
                 type === "add" ? "to" : "from"
@@ -437,9 +438,12 @@ export async function adjustInventory(
 ): Promise<DuplicateState> {
   const session = await requireUser();
   const type = (str(formData, "type") as "add" | "remove" | "adjust" | "feeding_consume" | "sold") ?? "add";
-  const amount = parseFloat(str(formData, "amount") ?? "0");
+  let amount = parseFloat(str(formData, "amount") ?? "0");
   const unitCost = str(formData, "unitCost");
   const cost = unitCost ? parseFloat(unitCost) : null;
+  // Sales (and internal use) can be typed in quintals or kg. Stock is kept in kg.
+  const typedAmount = amount;
+  const amountUnit: "quintal" | "kg" = str(formData, "amountUnit") === "quintal" ? "quintal" : "kg";
 
   if (type === "add") {
     const warning = await checkStockAddDuplicate(itemId, amount, cost, formData, session);
@@ -466,6 +470,33 @@ export async function adjustInventory(
       ? await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1)
       : [];
 
+  // Convert quintals to kg for feed items stocked in kilograms.
+  const kgItem = !!item && /kilogram|^kgs?$/i.test(item.unit);
+  if ((type === "sold" || type === "feeding_consume") && kgItem && amountUnit === "quintal") {
+    amount = round2(typedAmount * KG_PER_QUINTAL);
+  }
+
+  // Soft guardrails for kg vs quintal mix-ups (price and quantity).
+  if ((type === "sold" || type === "feeding_consume") && kgItem && !isConfirmed(formData)) {
+    let unitWarning: string | null = null;
+    if (type === "sold" && salePrice !== null) {
+      unitWarning = await checkSaleUnits({ itemId, typedAmount, unit: amountUnit, pricePerQuintal: salePrice });
+    } else if (amountUnit === "kg") {
+      unitWarning = checkSmallKgQuantity(typedAmount);
+    }
+    if (unitWarning) return { unitCheck: unitWarning };
+  }
+  if ((type === "sold" || type === "feeding_consume") && kgItem && isConfirmed(formData) && item) {
+    await logActivity({
+      userId: session.userId,
+      userName: session.displayName,
+      action: "unit_check_override",
+      description: `${session.displayName} saved ${typedAmount} ${amountUnit} of ${item.name} (${type})${
+        salePrice ? ` at ETB ${salePrice}/quintal` : ""
+      } anyway after a unit warning.`,
+    });
+  }
+
   // Internal use is attributed to the animal group the feed is made for
   // (Trust Bovans Browns or Cows), so use by animal type can be read back.
   if (type === "feeding_consume" && item) {
@@ -480,7 +511,7 @@ export async function adjustInventory(
   // matching Accounting category. Only runs after the stock deduction
   // succeeded (an insufficient-stock error redirects before this point).
   if (type === "sold" && item && salePrice !== null) {
-    const total = Math.round(amount * salePrice * 100) / 100;
+    const total = round2((amount / KG_PER_QUINTAL) * salePrice);
     const categoryName = salesCategoryNameForFeed(item.name);
     const [category] = categoryName
       ? await db
@@ -494,7 +525,7 @@ export async function adjustInventory(
       categoryId: category?.id ?? null,
       type: "income",
       amount: String(total),
-      description: `Feed sale: ${amount} ${item.unit} ${item.name}${notes ? ` to ${notes}` : ""} at ETB ${salePrice}/${item.unit}`,
+      description: `Feed sale: ${amount} ${item.unit} (${round2(amount / KG_PER_QUINTAL)} quintal) ${item.name}${notes ? ` to ${notes}` : ""} at ETB ${salePrice}/quintal`,
       relatedInventoryItemId: itemId,
       createdByUserId: session.userId,
     });
