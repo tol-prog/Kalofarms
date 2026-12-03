@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireUser, requireAdmin } from "@/lib/auth";
 import { logActivity, describeChanges } from "@/lib/activity-log";
+import { findDuplicateHarvest, isConfirmed, type DuplicateState } from "@/lib/duplicate-check";
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);
@@ -193,11 +194,19 @@ async function creditEggInventory(regularEggs: number, oversizedEggs: number, us
   });
 }
 
-export async function recordActivity(livestockId: string, formData: FormData) {
-  await recordActivityCore(livestockId, formData, `/livestock/animals/${livestockId}#record-activity`);
+export async function recordActivity(
+  livestockId: string,
+  _prev: DuplicateState,
+  formData: FormData,
+): Promise<DuplicateState> {
+  return recordActivityCore(livestockId, formData, `/livestock/animals/${livestockId}#record-activity`);
 }
 
-async function recordActivityCore(livestockId: string, formData: FormData, redirectTo: string) {
+async function recordActivityCore(
+  livestockId: string,
+  formData: FormData,
+  redirectTo: string,
+): Promise<DuplicateState> {
   const session = await requireUser();
   const type = str(formData, "type") as
     | "change_count"
@@ -228,6 +237,31 @@ async function recordActivityCore(livestockId: string, formData: FormData, redir
   const brokenEggs = isChickenAnimal ? Math.round(Number(num(formData, "brokenEggs") ?? "0") || 0) : 0;
   const hasEggBreakdown = regularEggs > 0 || oversizedEggs > 0 || brokenEggs > 0;
   const totalEggs = regularEggs + oversizedEggs + brokenEggs;
+
+  // Duplicate-entry guard (soft): a harvest with the same figures for the
+  // same animal/batch and date already exists. The form shows a warning with
+  // "Save anyway"; confirming re-submits with confirmDuplicate=1.
+  const confirmedDuplicate = isConfirmed(formData);
+  let overrodeDuplicate = false;
+  if (type === "harvest") {
+    const yieldAmountRaw = num(formData, "yieldAmount");
+    if (hasEggBreakdown || (yieldAmountRaw !== null && Number(yieldAmountRaw) > 0)) {
+      const warning = await findDuplicateHarvest({
+        livestockId,
+        date: str(formData, "date") ?? new Date().toISOString().slice(0, 10),
+        yieldAmount: hasEggBreakdown ? String(totalEggs) : yieldAmountRaw,
+        yieldUnit: hasEggBreakdown ? "eggs" : str(formData, "yieldUnit"),
+        regularEggs: hasEggBreakdown ? regularEggs : null,
+        oversizedEggs: hasEggBreakdown ? oversizedEggs : null,
+        brokenEggs: hasEggBreakdown ? brokenEggs : null,
+        label,
+      });
+      if (warning) {
+        if (!confirmedDuplicate) return { duplicate: warning };
+        overrodeDuplicate = true;
+      }
+    }
+  }
 
   await db.insert(schema.livestockActivity).values({
     livestockId,
@@ -293,7 +327,9 @@ async function recordActivityCore(livestockId: string, formData: FormData, redir
     userId: session.userId,
     userName: session.displayName,
     action: `activity_${type ?? "note"}`,
-    description: descriptions[type ?? "note"] ?? `${session.displayName} recorded activity for ${label}.`,
+    description:
+      (descriptions[type ?? "note"] ?? `${session.displayName} recorded activity for ${label}.`) +
+      (overrodeDuplicate ? " Saved anyway after a duplicate-entry warning." : ""),
   });
 
   revalidatePath(`/livestock/animals/${livestockId}`);
@@ -330,7 +366,7 @@ export async function getLastHarvestBatchId(): Promise<string | null> {
  * meat, or other activity types. Delegates to recordActivity so the egg
  * inventory credit and audit log stay in one place.
  */
-export async function logLayerHarvest(formData: FormData) {
+export async function logLayerHarvest(_prev: DuplicateState, formData: FormData): Promise<DuplicateState> {
   const livestockId = str(formData, "livestockId");
   if (!livestockId) redirect("/livestock/harvest");
 
@@ -341,8 +377,9 @@ export async function logLayerHarvest(formData: FormData) {
   activityForm.set("oversizedEggs", num(formData, "oversizedEggs") ?? "0");
   activityForm.set("brokenEggs", num(formData, "brokenEggs") ?? "0");
   if (str(formData, "notes")) activityForm.set("notes", str(formData, "notes")!);
+  if (isConfirmed(formData)) activityForm.set("confirmDuplicate", "1");
 
-  await recordActivityCore(livestockId, activityForm, "/dashboard");
+  return recordActivityCore(livestockId, activityForm, "/dashboard");
 }
 
 /**
@@ -353,15 +390,20 @@ export async function logLayerHarvest(formData: FormData) {
  * entry (and recordActivityCore's own isChickenAnimal check already keeps
  * egg fields from ever applying to a cow, independent of this form).
  */
-export async function logMilk(livestockId: string, formData: FormData) {
+export async function logMilk(
+  livestockId: string,
+  _prev: DuplicateState,
+  formData: FormData,
+): Promise<DuplicateState> {
   const activityForm = new FormData();
   activityForm.set("type", "harvest");
   activityForm.set("date", str(formData, "date") ?? new Date().toISOString().slice(0, 10));
   if (str(formData, "yieldAmount")) activityForm.set("yieldAmount", str(formData, "yieldAmount")!);
   activityForm.set("yieldUnit", str(formData, "yieldUnit") || "liters");
   if (str(formData, "notes")) activityForm.set("notes", str(formData, "notes")!);
+  if (isConfirmed(formData)) activityForm.set("confirmDuplicate", "1");
 
-  await recordActivityCore(livestockId, activityForm, "/dashboard");
+  return recordActivityCore(livestockId, activityForm, "/dashboard");
 }
 
 /**
