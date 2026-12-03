@@ -28,17 +28,25 @@ export function useDuplicateAction(
  * `{ duplicate: string }`. "Save anyway" submits the same form again with
  * confirmDuplicate=1, which the server action treats as an override.
  */
-export function DuplicateWarning({ message, pending }: { message: string | null | undefined; pending?: boolean }) {
+export function DuplicateWarning({
+  message,
+  pending,
+  title = "Possible duplicate",
+}: {
+  message: string | null | undefined;
+  pending?: boolean;
+  title?: string;
+}) {
   if (!message) return null;
   return (
     <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
       <div className="flex items-start gap-2">
         <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="space-y-2">
-          <p className="font-medium">Possible duplicate</p>
+          <p className="font-medium">{title}</p>
           <p>{message}</p>
           <p className="text-xs">
-            If this is a new entry, tap Save anyway. Otherwise change the figures or leave this page.
+            If this is correct, tap Save anyway. Otherwise change the figures.
           </p>
           <button
             type="submit"
