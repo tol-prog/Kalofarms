@@ -1,13 +1,14 @@
 "use server";
 
 import { db, schema } from "@/db";
-import { eq, inArray, asc } from "drizzle-orm";
+import { eq, inArray, asc, ilike } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireUser, requireAdmin } from "@/lib/auth";
 import type { SessionPayload } from "@/lib/session";
 import { logActivity, describeChanges } from "@/lib/activity-log";
 import { findDuplicateStockAdd, isConfirmed, type DuplicateState } from "@/lib/duplicate-check";
+import { animalGroupForFeed, salesCategoryNameForFeed } from "@/lib/feed-attribution";
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);
@@ -327,7 +328,8 @@ async function applyInventoryAdjustment(
   amount: number,
   notes: string | null,
   session: { userId: string; displayName: string },
-  unitCost?: number | null
+  unitCost?: number | null,
+  salePrice?: number | null,
 ) {
   const [item] = await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
   if (!item) return null;
@@ -382,9 +384,13 @@ async function applyInventoryAdjustment(
       type === "adjust"
         ? `${session.displayName} set ${item.name} to ${next} ${item.unit}.`
         : type === "feeding_consume"
-          ? `${session.displayName} used ${amount} ${item.unit} of ${item.name} internally for Kalo's own flock (now ${next} ${item.unit}).`
+          ? `${session.displayName} used ${amount} ${item.unit} of ${item.name} internally for ${
+              animalGroupForFeed(item.name) ?? "Kalo's own flock"
+            } (now ${next} ${item.unit}).`
           : type === "sold"
-            ? `${session.displayName} sold ${amount} ${item.unit} of ${item.name}${notes ? ` to ${notes}` : ""} (now ${next} ${item.unit}).`
+            ? `${session.displayName} sold ${amount} ${item.unit} of ${item.name}${notes ? ` to ${notes}` : ""}${
+                salePrice ? ` at ETB ${salePrice}/${item.unit} (total ETB ${Math.round(amount * salePrice * 100) / 100})` : ""
+              } (now ${next} ${item.unit}).`
             : `${session.displayName} ${type === "add" ? "added" : "removed"} ${amount} ${item.unit} ${
                 type === "add" ? "to" : "from"
               } ${item.name} (now ${next} ${item.unit})${hasCost ? ` at ETB ${unitCost}/${item.unit}` : ""}.`,
@@ -440,7 +446,61 @@ export async function adjustInventory(
     if (warning) return { duplicate: warning };
   }
 
-  await applyInventoryAdjustment(itemId, type, amount, str(formData, "notes"), session, cost);
+  let notes = str(formData, "notes");
+
+  // Every sale needs a selling price per unit, so revenue can be attributed
+  // to the feed that was sold. (Sales logged before this was added only have
+  // quantity.)
+  let salePrice: number | null = null;
+  if (type === "sold") {
+    const priceRaw = str(formData, "salePrice");
+    salePrice = priceRaw ? parseFloat(priceRaw) : null;
+    if (salePrice === null || !Number.isFinite(salePrice) || salePrice <= 0) {
+      return { error: "Enter the selling price per unit to record a sale." };
+    }
+    if (!(amount > 0)) return { error: "Enter the amount sold." };
+  }
+
+  const [item] =
+    type === "sold" || type === "feeding_consume"
+      ? await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1)
+      : [];
+
+  // Internal use is attributed to the animal group the feed is made for
+  // (Trust Bovans Browns or Cows), so use by animal type can be read back.
+  if (type === "feeding_consume" && item) {
+    const group = animalGroupForFeed(item.name);
+    const extra = notes && !/^kalo farms?$/i.test(notes) ? ` - ${notes}` : "";
+    notes = `Kalo farm${group ? ` (${group})` : ""}${extra}`;
+  }
+
+  await applyInventoryAdjustment(itemId, type, amount, notes, session, cost, salePrice);
+
+  // Book the sale as income, linked to the feed item and filed under the
+  // matching Accounting category. Only runs after the stock deduction
+  // succeeded (an insufficient-stock error redirects before this point).
+  if (type === "sold" && item && salePrice !== null) {
+    const total = Math.round(amount * salePrice * 100) / 100;
+    const categoryName = salesCategoryNameForFeed(item.name);
+    const [category] = categoryName
+      ? await db
+          .select({ id: schema.accountingCategories.id })
+          .from(schema.accountingCategories)
+          .where(ilike(schema.accountingCategories.name, categoryName))
+          .limit(1)
+      : [];
+    await db.insert(schema.transactions).values({
+      date: new Date().toISOString().slice(0, 10),
+      categoryId: category?.id ?? null,
+      type: "income",
+      amount: String(total),
+      description: `Feed sale: ${amount} ${item.unit} ${item.name}${notes ? ` to ${notes}` : ""} at ETB ${salePrice}/${item.unit}`,
+      relatedInventoryItemId: itemId,
+      createdByUserId: session.userId,
+    });
+    revalidatePath("/accounting/transactions");
+    revalidatePath("/dashboard");
+  }
 
   revalidatePath(`/resources/inventory/${itemId}`);
   revalidatePath("/resources/inventory");
