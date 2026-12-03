@@ -14,6 +14,7 @@ import {
 } from "@/lib/actions/resources-actions";
 import { InventoryHistoryChart } from "./history-chart";
 import { AdjustStockForm } from "./adjust-stock-form";
+import { animalGroupForFeed } from "@/lib/feed-attribution";
 import { FlaskConical, Pencil, Trash2, AlertTriangle } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -268,7 +269,12 @@ export default async function InventoryItemDetailPage({
 
           <div className="pt-4 border-t" style={{ borderColor: "var(--color-card-border)" }}>
             <h2 className="text-sm font-semibold mb-3">Adjust Stock</h2>
-            <AdjustStockForm action={boundAdjust} unit={item.unit} isFeedItem={isFeedItem} />
+            <AdjustStockForm
+              action={boundAdjust}
+              unit={item.unit}
+              isFeedItem={isFeedItem}
+              animalGroup={isFeedItem ? animalGroupForFeed(item.name) : null}
+            />
           </div>
         </div>
       </div>
