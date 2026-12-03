@@ -13,6 +13,7 @@ import {
   setOpeningCost,
 } from "@/lib/actions/resources-actions";
 import { InventoryHistoryChart } from "./history-chart";
+import { AdjustStockForm } from "./adjust-stock-form";
 import { FlaskConical, Pencil, Trash2, AlertTriangle } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -267,44 +268,7 @@ export default async function InventoryItemDetailPage({
 
           <div className="pt-4 border-t" style={{ borderColor: "var(--color-card-border)" }}>
             <h2 className="text-sm font-semibold mb-3">Adjust Stock</h2>
-            <form action={boundAdjust} className="space-y-3">
-              <div>
-                <label className="kf-label">Action</label>
-                <select name="type" className="kf-input" defaultValue="add">
-                  <option value="add">Add</option>
-                  <option value="remove">Remove</option>
-                  <option value="adjust">Set exact amount</option>
-                  {isFeedItem && <option value="feeding_consume">Used Internally (Kalo Flock Feed)</option>}
-                  {isFeedItem && <option value="sold">Sold</option>}
-                </select>
-              </div>
-              <div>
-                <label className="kf-label">Amount ({item.unit})</label>
-                <input type="number" step="0.01" name="amount" required className="kf-input" />
-              </div>
-              <div>
-                <label className="kf-label">Price paid per unit (ETB)</label>
-                <input type="number" step="0.01" name="unitCost" className="kf-input" placeholder="Only used for Add" />
-                <p className="text-xs text-gray-400 mt-1">
-                  Only applied when Action is Add. Remove / Set exact amount / Used Internally / Sold change quantity
-                  only, never cost.
-                </p>
-              </div>
-              <div>
-                {/* Feed only ever leaves as sold or used internally by Kalo, so
-                    this doubles as the buyer's name rather than a free note. */}
-                <label className="kf-label">{isFeedItem ? "Buyer Name (if sold)" : "Notes"}</label>
-                <input
-                  type="text"
-                  name="notes"
-                  className="kf-input"
-                  placeholder={isFeedItem ? "Who bought or received this feed?" : undefined}
-                />
-              </div>
-              <button type="submit" className="kf-btn-primary w-full">
-                Save
-              </button>
-            </form>
+            <AdjustStockForm action={boundAdjust} unit={item.unit} isFeedItem={isFeedItem} />
           </div>
         </div>
       </div>
