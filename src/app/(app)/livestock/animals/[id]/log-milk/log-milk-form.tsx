@@ -1,16 +1,24 @@
 "use client";
 
+import { DuplicateWarning, useDuplicateAction } from "@/components/ui/duplicate-warning";
+import type { DuplicateState } from "@/lib/duplicate-check";
+
 /**
  * Minimal milk-logging form for the dashboard's "Log Milk" quick action —
  * deliberately NOT the generic Record Activity form. There's no Type
  * picker (always a harvest), no egg fields (the animal is fixed to one
  * cow), just Date + Yield Amount/Unit + an optional note.
  */
-export function LogMilkForm({ action }: { action: (formData: FormData) => void }) {
+export function LogMilkForm({
+  action,
+}: {
+  action: (prev: DuplicateState, formData: FormData) => Promise<DuplicateState>;
+}) {
   const today = new Date().toISOString().slice(0, 10);
+  const { state, pending, onSubmit } = useDuplicateAction(action);
 
   return (
-    <form action={action} className="space-y-4">
+    <form onSubmit={onSubmit} className="space-y-4">
       <div>
         <label className="kf-label">Date</label>
         <input type="date" name="date" className="kf-input" defaultValue={today} />
@@ -32,7 +40,9 @@ export function LogMilkForm({ action }: { action: (formData: FormData) => void }
         <textarea name="notes" className="kf-input" rows={2} />
       </div>
 
-      <button type="submit" className="kf-btn-primary w-full py-2.5">
+      <DuplicateWarning message={state?.duplicate} pending={pending} />
+
+      <button type="submit" className="kf-btn-primary w-full py-2.5" disabled={pending}>
         Save Milk
       </button>
     </form>
