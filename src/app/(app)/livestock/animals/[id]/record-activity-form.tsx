@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { StepperInput } from "@/components/ui/stepper-input";
+import { DuplicateWarning, useDuplicateAction } from "@/components/ui/duplicate-warning";
+import type { DuplicateState } from "@/lib/duplicate-check";
 
 type ActivityType =
   | "note"
@@ -18,7 +20,7 @@ export function RecordActivityForm({
   defaultType = "note",
   animalType,
 }: {
-  action: (formData: FormData) => void;
+  action: (prev: DuplicateState, formData: FormData) => Promise<DuplicateState>;
   defaultType?: ActivityType;
   /** Which fields the Harvest section shows is driven by this, so an egg
    * count and a milk/meat yield can never be logged on the same activity —
@@ -28,11 +30,12 @@ export function RecordActivityForm({
   animalType: string;
 }) {
   const [type, setType] = useState<ActivityType>(defaultType);
+  const { state, pending, onSubmit } = useDuplicateAction(action);
   const today = new Date().toISOString().slice(0, 10);
   const isChicken = animalType === "Chicken";
 
   return (
-    <form action={action} className="space-y-4">
+    <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="kf-label">Type</label>
@@ -136,8 +139,9 @@ export function RecordActivityForm({
         <label className="kf-label">Notes</label>
         <textarea name="notes" className="kf-input" rows={2} />
       </div>
+      <DuplicateWarning message={state?.duplicate} pending={pending} />
       <div className="flex justify-end">
-        <button type="submit" className="kf-btn-primary">
+        <button type="submit" className="kf-btn-primary" disabled={pending}>
           Save Activity
         </button>
       </div>
