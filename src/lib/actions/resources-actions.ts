@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser, requireAdmin } from "@/lib/auth";
 import type { SessionPayload } from "@/lib/session";
 import { logActivity, describeChanges } from "@/lib/activity-log";
+import { findDuplicateStockAdd, isConfirmed, type DuplicateState } from "@/lib/duplicate-check";
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);
@@ -392,16 +393,58 @@ async function applyInventoryAdjustment(
   return item;
 }
 
-export async function adjustInventory(itemId: string, formData: FormData) {
+/** Soft duplicate guard for stock receipts ("add"). Returns a warning to show
+ * the user, or null when it is fine to save (no match, or already confirmed).
+ * When the user confirmed over a real match, the override is written to the
+ * Activity Log so it can be audited later. */
+async function checkStockAddDuplicate(
+  itemId: string,
+  amount: number,
+  unitCost: number | null,
+  formData: FormData,
+  session: { userId: string; displayName: string },
+): Promise<string | null> {
+  const [item] = await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
+  if (!item) return null;
+  const warning = await findDuplicateStockAdd({
+    itemId,
+    itemName: item.name,
+    amount,
+    // Costs of 0 or blank are stored as null (see applyInventoryAdjustment).
+    unitCost: unitCost !== null && unitCost > 0 ? unitCost : null,
+  });
+  if (!warning) return null;
+  if (!isConfirmed(formData)) return warning;
+  await logActivity({
+    userId: session.userId,
+    userName: session.displayName,
+    action: "duplicate_override",
+    description: `${session.displayName} saved ${amount} ${item.unit} of ${item.name} anyway after a duplicate-entry warning.`,
+  });
+  return null;
+}
+
+export async function adjustInventory(
+  itemId: string,
+  _prev: DuplicateState,
+  formData: FormData,
+): Promise<DuplicateState> {
   const session = await requireUser();
   const type = (str(formData, "type") as "add" | "remove" | "adjust" | "feeding_consume" | "sold") ?? "add";
   const amount = parseFloat(str(formData, "amount") ?? "0");
   const unitCost = str(formData, "unitCost");
+  const cost = unitCost ? parseFloat(unitCost) : null;
 
-  await applyInventoryAdjustment(itemId, type, amount, str(formData, "notes"), session, unitCost ? parseFloat(unitCost) : null);
+  if (type === "add") {
+    const warning = await checkStockAddDuplicate(itemId, amount, cost, formData, session);
+    if (warning) return { duplicate: warning };
+  }
+
+  await applyInventoryAdjustment(itemId, type, amount, str(formData, "notes"), session, cost);
 
   revalidatePath(`/resources/inventory/${itemId}`);
   revalidatePath("/resources/inventory");
+  return null;
 }
 
 /** Replays an item's full transaction history in chronological order to
@@ -557,14 +600,19 @@ export async function setOpeningCost(itemId: string, formData: FormData) {
 /** "Add Inventory" from the dashboard: restock an EXISTING item only — picked
  * from a dropdown, never free text — since new item types are only created
  * from the Inventory section itself (see createInventoryItem above). */
-export async function quickAddInventory(formData: FormData) {
+export async function quickAddInventory(_prev: DuplicateState, formData: FormData): Promise<DuplicateState> {
   const session = await requireUser();
   const itemId = str(formData, "itemId");
   if (!itemId) redirect("/resources/inventory/receive");
 
   const amount = parseFloat(str(formData, "amount") ?? "0");
   const unitCost = str(formData, "unitCost");
-  await applyInventoryAdjustment(itemId, "add", amount, str(formData, "notes"), session, unitCost ? parseFloat(unitCost) : null);
+  const cost = unitCost ? parseFloat(unitCost) : null;
+
+  const warning = await checkStockAddDuplicate(itemId, amount, cost, formData, session);
+  if (warning) return { duplicate: warning };
+
+  await applyInventoryAdjustment(itemId, "add", amount, str(formData, "notes"), session, cost);
 
   revalidatePath("/resources/inventory");
   revalidatePath("/dashboard");
