@@ -6,7 +6,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
  * Forms render it with <DuplicateWarning/> and re-submit with
  * confirmDuplicate=1 when the user chooses "Save anyway".
  */
-export type DuplicateState = { duplicate: string } | null;
+export type DuplicateState = { duplicate?: string; error?: string } | null;
 
 /** Nairobi/Addis time, UTC+3, no DST. */
 const EAT_OFFSET_MS = 3 * 60 * 60 * 1000;
