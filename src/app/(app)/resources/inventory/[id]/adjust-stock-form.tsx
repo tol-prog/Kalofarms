@@ -22,8 +22,12 @@ export function AdjustStockForm({
   const [type, setType] = useState<ActionType>("add");
   const [amount, setAmount] = useState("");
   const [price, setPrice] = useState("");
+  const [amountUnit, setAmountUnit] = useState<"quintal" | "kg">("quintal");
 
-  const total = Number(amount) * Number(price);
+  const isKg = /kilogram|^kgs?$/i.test(unit);
+  const perQuintal = isKg && (type === "sold" || type === "feeding_consume");
+  const kgAmount = perQuintal && amountUnit === "quintal" ? Number(amount) * 100 : Number(amount);
+  const total = (kgAmount / (isKg ? 100 : 1)) * Number(price);
   const showTotal = type === "sold" && Number.isFinite(total) && total > 0;
 
   return (
@@ -47,21 +51,40 @@ export function AdjustStockForm({
         )}
       </div>
       <div>
-        <label className="kf-label">Amount ({unit})</label>
-        <input
-          type="number"
-          step="0.01"
-          name="amount"
-          required
-          className="kf-input"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
+        <label className="kf-label">Amount ({perQuintal ? (amountUnit === "quintal" ? "quintals" : "kg") : unit})</label>
+        <div className="flex gap-2">
+          <input
+            type="number"
+            step="0.01"
+            name="amount"
+            required
+            className="kf-input flex-1"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+          {perQuintal && (
+            <select
+              name="amountUnit"
+              className="kf-input w-32"
+              value={amountUnit}
+              onChange={(e) => setAmountUnit(e.target.value as "quintal" | "kg")}
+            >
+              <option value="quintal">Quintals</option>
+              <option value="kg">Kilograms</option>
+            </select>
+          )}
+        </div>
+        {perQuintal && (
+          <p className="text-xs text-gray-500 mt-1">
+            1 quintal = 100 kg. Use 0.5 for one 50 kg pack.
+            {Number(amount) > 0 && ` That is ${kgAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg.`}
+          </p>
+        )}
       </div>
 
       {type === "sold" && (
         <div>
-          <label className="kf-label">Selling price per {unit} (ETB)</label>
+          <label className="kf-label">Selling price per {isKg ? "quintal" : unit} (ETB)</label>
           <input
             type="number"
             step="0.01"
@@ -109,6 +132,7 @@ export function AdjustStockForm({
         </div>
       )}
       <DuplicateWarning message={state?.duplicate} pending={pending} />
+      <DuplicateWarning message={state?.unitCheck} pending={pending} title="Please check the units" />
       <button type="submit" disabled={pending} className="kf-btn-primary w-full">
         Save
       </button>
