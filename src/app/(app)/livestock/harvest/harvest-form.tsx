@@ -1,6 +1,8 @@
 "use client";
 
 import { StepperInput } from "@/components/ui/stepper-input";
+import { DuplicateWarning, useDuplicateAction } from "@/components/ui/duplicate-warning";
+import type { DuplicateState } from "@/lib/duplicate-check";
 import { formatNumber } from "@/lib/format";
 
 type Batch = { id: string; nameOrLabel: string; numberInSet: number };
@@ -10,14 +12,15 @@ export function HarvestForm({
   batches,
   defaultBatchId,
 }: {
-  action: (formData: FormData) => void;
+  action: (prev: DuplicateState, formData: FormData) => Promise<DuplicateState>;
   batches: Batch[];
   defaultBatchId: string | null;
 }) {
   const today = new Date().toISOString().slice(0, 10);
+  const { state, pending, onSubmit } = useDuplicateAction(action);
 
   return (
-    <form action={action} className="space-y-4">
+    <form onSubmit={onSubmit} className="space-y-4">
       <div>
         <label className="kf-label">Batch</label>
         <select name="livestockId" required className="kf-input" defaultValue={defaultBatchId ?? batches[0]?.id ?? ""}>
@@ -45,7 +48,9 @@ export function HarvestForm({
         <textarea name="notes" className="kf-input" rows={2} />
       </div>
 
-      <button type="submit" className="kf-btn-primary w-full py-2.5">
+      <DuplicateWarning message={state?.duplicate} pending={pending} />
+
+      <button type="submit" className="kf-btn-primary w-full py-2.5" disabled={pending}>
         Save Harvest
       </button>
     </form>
