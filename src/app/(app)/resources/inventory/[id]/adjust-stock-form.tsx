@@ -22,6 +22,11 @@ export function AdjustStockForm({
   const [type, setType] = useState<ActionType>("add");
   const [amount, setAmount] = useState("");
   const [price, setPrice] = useState("");
+  // Sold feed is genuinely priced and talked about by the quintal, so that
+  // action defaults to Quintals. Used Internally has always been logged as a
+  // plain kilogram number (no price attached) — default it to Kilograms so
+  // typing the usual kg amount there isn't silently reinterpreted as a much
+  // larger quintal figure.
   const [amountUnit, setAmountUnit] = useState<"quintal" | "kg">("quintal");
 
   const isKg = /kilogram|^kgs?$/i.test(unit);
@@ -38,7 +43,14 @@ export function AdjustStockForm({
           name="type"
           className="kf-input"
           value={type}
-          onChange={(e) => setType(e.target.value as ActionType)}
+          onChange={(e) => {
+            const newType = e.target.value as ActionType;
+            setType(newType);
+            // Re-default the unit picker for whichever action was just
+            // chosen, so switching actions never carries over a stale
+            // Quintals/Kilograms choice from a previous selection.
+            setAmountUnit(newType === "feeding_consume" ? "kg" : "quintal");
+          }}
         >
           <option value="add">Add</option>
           <option value="remove">Remove</option>
