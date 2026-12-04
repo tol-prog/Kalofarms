@@ -40,7 +40,11 @@ export async function checkSaleUnits(opts: {
   itemId: string;
   typedAmount: number;
   unit: "quintal" | "kg";
+  /** The price converted to ETB per quintal (what is stored and compared). */
   pricePerQuintal: number;
+  /** The price as typed, and the unit the person chose for it. */
+  typedPrice: number;
+  priceUnit: "quintal" | "kg";
 }): Promise<string | null> {
   const problems: string[] = [];
 
@@ -76,21 +80,36 @@ export async function checkSaleUnits(opts: {
     .filter((n) => Number.isFinite(n) && n > 0);
 
   const p = opts.pricePerQuintal;
+  const t = opts.typedPrice;
+  const priceLabel =
+    opts.priceUnit === "kg"
+      ? `ETB ${fmt(t)} per kg (ETB ${fmt(p)} per quintal)`
+      : `ETB ${fmt(p)} per quintal`;
   if (prices.length > 0) {
     const ref = median(prices);
     if (p / ref < 0.4 || p / ref > 2.5) {
-      const perKgHint =
-        p * KG_PER_QUINTAL > ref * 0.5 && p * KG_PER_QUINTAL < ref * 2
-          ? " This looks like a price per kg."
-          : "";
+      let hint = "";
+      if (opts.priceUnit === "quintal" && t * KG_PER_QUINTAL > ref * 0.5 && t * KG_PER_QUINTAL < ref * 2) {
+        hint = " This looks like a price per kg. Switch the price unit to per kg.";
+      } else if (opts.priceUnit === "kg" && t > ref * 0.4 && t < ref * 2.5) {
+        hint = " This looks like a price per quintal. Switch the price unit to per quintal.";
+      }
       problems.push(
-        `ETB ${fmt(p)} per quintal is far from recent sales of this feed (about ETB ${fmt(ref)} per quintal).${perKgHint}`,
+        `${priceLabel} is far from recent sales of this feed (about ETB ${fmt(ref)} per quintal).${hint}`,
       );
     }
   } else if (p < 500) {
-    problems.push(`ETB ${fmt(p)} per quintal is very low. Did you enter the price per kg?`);
+    problems.push(
+      `${priceLabel} is very low.${opts.priceUnit === "quintal" ? " Did you enter the price per kg? Switch the price unit to per kg." : ""}`,
+    );
   } else if (p > 50000) {
-    problems.push(`ETB ${fmt(p)} per quintal is very high. Did you enter a total instead of a price per quintal?`);
+    problems.push(
+      `${priceLabel} is very high.${
+        opts.priceUnit === "kg"
+          ? " Did you enter the price per quintal? Switch the price unit to per quintal."
+          : " Did you enter a total instead of a price per quintal?"
+      }`,
+    );
   }
 
   return problems.length ? problems.join(" ") : null;
