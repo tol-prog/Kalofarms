@@ -22,6 +22,8 @@ export function AdjustStockForm({
   const [type, setType] = useState<ActionType>("add");
   const [amount, setAmount] = useState("");
   const [price, setPrice] = useState("");
+  // Price can be typed per kg (default) or per quintal, like the amount.
+  const [priceUnit, setPriceUnit] = useState<"quintal" | "kg">("kg");
   // Kilograms is the default for every feed action — both Sold and Used
   // Internally have always been logged as a plain kilogram number — so
   // typing the usual kg amount is never silently reinterpreted as a much
@@ -32,7 +34,8 @@ export function AdjustStockForm({
   const isKg = /kilogram|^kgs?$/i.test(unit);
   const perQuintal = isKg && (type === "sold" || type === "feeding_consume");
   const kgAmount = perQuintal && amountUnit === "quintal" ? Number(amount) * 100 : Number(amount);
-  const total = (kgAmount / (isKg ? 100 : 1)) * Number(price);
+  const pricePerQuintal = isKg && priceUnit === "kg" ? Number(price) * 100 : Number(price);
+  const total = (kgAmount / (isKg ? 100 : 1)) * pricePerQuintal;
   const showTotal = type === "sold" && Number.isFinite(total) && total > 0;
 
   return (
@@ -97,19 +100,34 @@ export function AdjustStockForm({
 
       {type === "sold" && (
         <div>
-          <label className="kf-label">Selling price per {isKg ? "quintal" : unit} (ETB)</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            inputMode="decimal"
-            name="salePrice"
-            required
-            className="kf-input"
-            placeholder="0"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-          />
+          <label className="kf-label">
+            Selling price per {isKg ? (priceUnit === "kg" ? "kg" : "quintal") : unit} (ETB)
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              inputMode="decimal"
+              name="salePrice"
+              required
+              className="kf-input min-w-0 flex-1"
+              placeholder="0"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+            />
+            {isKg && (
+              <select
+                name="priceUnit"
+                className="kf-input w-32 shrink-0"
+                value={priceUnit}
+                onChange={(e) => setPriceUnit(e.target.value as "quintal" | "kg")}
+              >
+                <option value="kg">Per kg</option>
+                <option value="quintal">Per quintal</option>
+              </select>
+            )}
+          </div>
           {showTotal && (
             <p className="text-xs text-gray-500 mt-1">
               Total sale: ETB {total.toLocaleString("en-US", { maximumFractionDigits: 2 })}. This is recorded as income.
