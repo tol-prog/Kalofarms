@@ -1,6 +1,7 @@
 import "server-only";
 import { db, schema } from "@/db";
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, ilike, sql } from "drizzle-orm";
+import { logActivity } from "@/lib/activity-log";
 
 /**
  * Petty cash is modeled as ordinary accounting transactions tagged with this
@@ -48,4 +49,64 @@ export async function getPettyCashTransactions(limit = 25) {
 export async function getLastPettyCashEntry() {
   const [row] = await getPettyCashTransactions(1);
   return row ?? null;
+}
+
+/** The category unloading-cost petty cash expenses are filed under (see
+ * recordUnloadingCostExpense below). Created lazily on first actual use,
+ * rather than at install time, so a farm that never records an unloading
+ * cost never gets an empty category cluttering Accounting > Categories. */
+export const UNLOADING_CATEGORY_NAME = "Unloading / Logistics";
+
+async function resolveUnloadingCategoryId(): Promise<string> {
+  const [existing] = await db
+    .select({ id: schema.accountingCategories.id })
+    .from(schema.accountingCategories)
+    .where(ilike(schema.accountingCategories.name, UNLOADING_CATEGORY_NAME))
+    .limit(1);
+  if (existing) return existing.id;
+  const [created] = await db
+    .insert(schema.accountingCategories)
+    .values({ name: UNLOADING_CATEGORY_NAME, type: "expense" })
+    .returning();
+  return created.id;
+}
+
+/**
+ * Records the unloading cost of a stock receipt as its own Petty Cash
+ * expense, in the SAME submission that received the stock — not a separate
+ * "Add Expense" step. Called from resources-actions.ts whenever an "add" (or
+ * opening-stock) receipt is saved with a nonzero unloading cost.
+ *
+ * Petty cash is allowed to go negative (the balance above is always a live
+ * sum(transfers) - sum(expenses), with no floor), so this never blocks on
+ * insufficient funds — it just reduces the balance, same as any other
+ * logged expense, until the manager is next replenished.
+ */
+export async function recordUnloadingCostExpense(params: {
+  amount: number;
+  itemId: string;
+  itemName: string;
+  quantity: number;
+  unit: string;
+  userId: string;
+  userName: string;
+}): Promise<void> {
+  const categoryId = await resolveUnloadingCategoryId();
+  const description = `Unloading cost — ${params.itemName} (${params.quantity} ${params.unit})`;
+  await db.insert(schema.transactions).values({
+    date: new Date().toISOString().slice(0, 10),
+    categoryId,
+    type: "expense",
+    amount: String(params.amount),
+    description,
+    paymentMethod: PETTY_CASH_METHOD,
+    relatedInventoryItemId: params.itemId,
+    createdByUserId: params.userId,
+  });
+  await logActivity({
+    userId: params.userId,
+    userName: params.userName,
+    action: "petty_cash_expense_logged",
+    description: `${params.userName} logged a petty cash expense of ETB ${params.amount} (${description}).`,
+  });
 }
