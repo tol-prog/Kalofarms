@@ -161,6 +161,18 @@ body {
     min-height: 2.75rem;
     touch-action: manipulation;
     background: #fff;
+  }
+  /* width lives in its own zero-specificity :where() so a Tailwind width
+     utility combined on the same element (e.g. "kf-input w-36 shrink-0"
+     for a fixed-width unit dropdown sitting next to a flex-1 amount
+     field) always wins. Without this, both the plain ".kf-input" rule
+     and the utility class (".w-36" etc.) are single-class selectors tied
+     on specificity, and since this rule is emitted after Tailwind's own
+     utilities in the cascade, .kf-input's width:100% was silently
+     winning every time — the unit <select> stretched to fill the row
+     and squeezed the adjacent amount input down to a barely-visible
+     sliver, regardless of which width class the select actually carried. */
+  :where(.kf-input) {
     width: 100%;
   }
   .kf-input:focus {
