@@ -10,6 +10,7 @@ import { logActivity, describeChanges } from "@/lib/activity-log";
 import { findDuplicateStockAdd, isConfirmed, type DuplicateState } from "@/lib/duplicate-check";
 import { animalGroupForFeed, salesCategoryNameForFeed } from "@/lib/feed-attribution";
 import { KG_PER_QUINTAL, checkSaleUnits, checkSmallKgQuantity, round2 } from "@/lib/unit-check";
+import { recordUnloadingCostExpense } from "@/lib/petty-cash";
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);
@@ -98,32 +99,57 @@ async function resolveWarehouseId(formData: FormData): Promise<string | null> {
 async function insertInventoryItemRow(formData: FormData, name: string, session: SessionPayload) {
   const initialQty = parseFloat(str(formData, "quantityAvailable") ?? "0") || 0;
   const initialUnitCost = str(formData, "initialUnitCost");
+  const initialUnloadingCostStr = str(formData, "unloadingCost");
+  const initialUnloadingCost =
+    initialUnloadingCostStr && parseFloat(initialUnloadingCostStr) > 0 ? parseFloat(initialUnloadingCostStr) : null;
+  // The unloading fee is a lump sum for the whole delivery, not a per-unit
+  // price — spread across the quantity received so it folds into the same
+  // per-unit weighted-average cost as the purchase price (see
+  // applyInventoryAdjustment for the same math on a later restock), so
+  // recipes price against the item's true landed cost.
+  const unloadingPerUnit = initialUnloadingCost && initialQty > 0 ? initialUnloadingCost / initialQty : 0;
+  const hasCost = initialQty > 0 && !!(initialUnitCost || unloadingPerUnit > 0);
+  const effectiveUnitCost = hasCost ? (initialUnitCost ? parseFloat(initialUnitCost) : 0) + unloadingPerUnit : null;
+  const unit = str(formData, "unit") ?? "kilograms";
   const [row] = await db
     .insert(schema.inventoryItems)
     .values({
       name,
       variety: str(formData, "variety"),
       category: str(formData, "category"),
-      unit: str(formData, "unit") ?? "kilograms",
+      unit,
       quantityAvailable: str(formData, "quantityAvailable") ?? "0",
       estValuePerUnit: str(formData, "estValuePerUnit"),
       reorderThreshold: str(formData, "reorderThreshold"),
       warehouseId: await resolveWarehouseId(formData),
-      // Starting fresh, so the "weighted average" is just what was paid —
-      // no prior stock to weight against.
-      avgUnitCost: initialQty > 0 && initialUnitCost ? initialUnitCost : null,
+      // Starting fresh, so the "weighted average" is just what was paid
+      // (plus any per-unit unloading cost) — no prior stock to weight
+      // against.
+      avgUnitCost: effectiveUnitCost !== null ? String(effectiveUnitCost) : null,
     })
     .returning();
-  if (initialQty > 0 && initialUnitCost) {
+  if (hasCost) {
     await db.insert(schema.inventoryTransactions).values({
       itemId: row.id,
       type: "add",
       amount: String(initialQty),
       resultingQuantity: String(initialQty),
       unitCost: initialUnitCost,
+      unloadingCost: initialUnloadingCost !== null ? String(initialUnloadingCost) : null,
       notes: "Opening stock",
       createdByUserId: session.userId,
     });
+    if (initialUnloadingCost) {
+      await recordUnloadingCostExpense({
+        amount: initialUnloadingCost,
+        itemId: row.id,
+        itemName: name,
+        quantity: initialQty,
+        unit,
+        userId: session.userId,
+        userName: session.displayName,
+      });
+    }
   }
   return row;
 }
@@ -331,6 +357,12 @@ async function applyInventoryAdjustment(
   session: { userId: string; displayName: string },
   unitCost?: number | null,
   salePrice?: number | null,
+  // Lump-sum unloading/offloading fee for this specific delivery (ETB, not
+  // per-unit) — only meaningful on "add". Spread across `amount` and folded
+  // into the weighted-average cost alongside unitCost, and raised as its
+  // own Petty Cash expense in this same submission (see
+  // recordUnloadingCostExpense) rather than needing a separate step.
+  unloadingCost?: number | null,
 ) {
   const [item] = await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)).limit(1);
   if (!item) return null;
@@ -358,9 +390,12 @@ async function applyInventoryAdjustment(
   else if (type === "remove" || type === "feeding_consume" || type === "sold") next = Math.max(current - amount, 0);
   else next = amount;
 
-  const hasCost = type === "add" && typeof unitCost === "number" && unitCost > 0;
+  const hasUnloadingCost = type === "add" && typeof unloadingCost === "number" && unloadingCost > 0;
+  const unloadingPerUnit = hasUnloadingCost && amount > 0 ? unloadingCost! / amount : 0;
+  const hasCost = type === "add" && ((typeof unitCost === "number" && unitCost > 0) || unloadingPerUnit > 0);
+  const effectiveUnitCost = (typeof unitCost === "number" && unitCost > 0 ? unitCost : 0) + unloadingPerUnit;
   const currentAvgCost = item.avgUnitCost ? parseFloat(item.avgUnitCost) : null;
-  const newAvgCost = hasCost ? weightedAverageCost(current, currentAvgCost, amount, unitCost!) : currentAvgCost;
+  const newAvgCost = hasCost ? weightedAverageCost(current, currentAvgCost, amount, effectiveUnitCost) : currentAvgCost;
 
   await db
     .update(schema.inventoryItems)
@@ -372,10 +407,23 @@ async function applyInventoryAdjustment(
     type,
     amount: String(amount),
     resultingQuantity: String(next),
-    unitCost: hasCost ? String(unitCost) : null,
+    unitCost: typeof unitCost === "number" && unitCost > 0 ? String(unitCost) : null,
+    unloadingCost: hasUnloadingCost ? String(unloadingCost) : null,
     notes,
     createdByUserId: session.userId,
   });
+
+  if (hasUnloadingCost) {
+    await recordUnloadingCostExpense({
+      amount: unloadingCost!,
+      itemId,
+      itemName: item.name,
+      quantity: amount,
+      unit: item.unit,
+      userId: session.userId,
+      userName: session.displayName,
+    });
+  }
 
   await logActivity({
     userId: session.userId,
@@ -394,7 +442,15 @@ async function applyInventoryAdjustment(
               } (now ${next} ${item.unit}).`
             : `${session.displayName} ${type === "add" ? "added" : "removed"} ${amount} ${item.unit} ${
                 type === "add" ? "to" : "from"
-              } ${item.name} (now ${next} ${item.unit})${hasCost ? ` at ETB ${unitCost}/${item.unit}` : ""}.`,
+              } ${item.name} (now ${next} ${item.unit})${
+                hasCost
+                  ? ` at ETB ${round2(effectiveUnitCost)}/${item.unit} landed cost${
+                      hasUnloadingCost
+                        ? ` (ETB ${unitCost ?? 0}/${item.unit} paid + ETB ${round2(unloadingPerUnit)}/${item.unit} unloading)`
+                        : ""
+                    }`
+                  : ""
+              }.`,
   });
 
   return item;
@@ -441,6 +497,8 @@ export async function adjustInventory(
   let amount = parseFloat(str(formData, "amount") ?? "0");
   const unitCost = str(formData, "unitCost");
   const cost = unitCost ? parseFloat(unitCost) : null;
+  const unloadingCostStr = str(formData, "unloadingCost");
+  const unloadingCost = unloadingCostStr ? parseFloat(unloadingCostStr) : null;
   // Sales (and internal use) can be typed in quintals or kg. Stock is kept in kg.
   const typedAmount = amount;
   const amountUnit: "quintal" | "kg" = str(formData, "amountUnit") === "quintal" ? "quintal" : "kg";
@@ -516,7 +574,7 @@ export async function adjustInventory(
     notes = `Kalo farm${group ? ` (${group})` : ""}${extra}`;
   }
 
-  await applyInventoryAdjustment(itemId, type, amount, notes, session, cost, salePrice);
+  await applyInventoryAdjustment(itemId, type, amount, notes, session, cost, salePrice, unloadingCost);
 
   // Book the sale as income, linked to the feed item and filed under the
   // matching Accounting category. Only runs after the stock deduction
@@ -569,8 +627,14 @@ async function recomputeAvgUnitCost(itemId: string): Promise<void> {
   for (const t of txns) {
     const amount = parseFloat(t.amount);
     if (t.type === "add" || t.type === "recipe_produce") {
-      if (t.unitCost) {
-        avgCost = weightedAverageCost(qty, avgCost, amount, parseFloat(t.unitCost));
+      // Fold any per-receipt unloading cost back into a per-unit figure
+      // (see applyInventoryAdjustment) so a replay after a later price
+      // correction keeps reflecting the item's true landed cost, not just
+      // what was paid to the supplier.
+      const unloadingPerUnit = t.unloadingCost && amount > 0 ? parseFloat(t.unloadingCost) / amount : 0;
+      if (t.unitCost || unloadingPerUnit > 0) {
+        const effective = (t.unitCost ? parseFloat(t.unitCost) : 0) + unloadingPerUnit;
+        avgCost = weightedAverageCost(qty, avgCost, amount, effective);
       }
       qty += amount;
     } else if (t.type === "adjust") {
@@ -710,11 +774,13 @@ export async function quickAddInventory(_prev: DuplicateState, formData: FormDat
   const amount = parseFloat(str(formData, "amount") ?? "0");
   const unitCost = str(formData, "unitCost");
   const cost = unitCost ? parseFloat(unitCost) : null;
+  const unloadingCostStr = str(formData, "unloadingCost");
+  const unloadingCost = unloadingCostStr ? parseFloat(unloadingCostStr) : null;
 
   const warning = await checkStockAddDuplicate(itemId, amount, cost, formData, session);
   if (warning) return { duplicate: warning };
 
-  await applyInventoryAdjustment(itemId, "add", amount, str(formData, "notes"), session, cost);
+  await applyInventoryAdjustment(itemId, "add", amount, str(formData, "notes"), session, cost, null, unloadingCost);
 
   revalidatePath("/resources/inventory");
   revalidatePath("/dashboard");
