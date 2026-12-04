@@ -158,8 +158,8 @@ export default async function InventoryRecipesPage({
         <div className="space-y-4">
           {activeRecipes.map((r) => (
             <div key={r.id} className="kf-card p-5">
-              <div className="flex items-center justify-between mb-2">
-                <div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-2">
+                <div className="min-w-0">
                   <h3 className="font-semibold">{r.name}</h3>
                   <p className="text-sm text-gray-500">
                     Makes {formatNumber(r.recipeMakesAmount)} {r.recipeMakesUnit}
@@ -170,7 +170,7 @@ export default async function InventoryRecipesPage({
                       : "No batches made yet with this formula."}
                   </p>
                 </div>
-                <div className="flex flex-col items-end gap-1.5">
+                <div className="flex flex-col gap-1.5 sm:items-end">
                   {/* Make Recipe is the action people use constantly, so it
                       stays the one full-size, full-color button here.
                       Edit/Duplicate/Archive are occasional, lower-stakes
@@ -180,7 +180,7 @@ export default async function InventoryRecipesPage({
                       someone could tap by mistake while trying to make a
                       batch. */}
                   <form action={makeRecipe.bind(null, r.id)} className="flex items-center gap-2">
-                    <label className="flex items-center gap-1.5">
+                    <label className="flex shrink-0 items-center gap-1.5">
                       <span className="text-xs text-gray-400 whitespace-nowrap">Batches</span>
                       {/* Sized for a thumb, not a mouse — this was easy to
                           mis-tap or mis-type on a phone (and once did:
@@ -195,11 +195,12 @@ export default async function InventoryRecipesPage({
                         defaultValue={1}
                         min={1}
                         inputMode="numeric"
-                        className="kf-input w-20 text-center"
-                        style={{ minHeight: "2.75rem", fontSize: "1rem" }}
+                        enterKeyHint="go"
+                        className="kf-input w-24 shrink-0 px-2 text-center"
+                        style={{ minHeight: "2.75rem", fontSize: "1rem", caretColor: "#1f6f3a" }}
                       />
                     </label>
-                    <button type="submit" className="kf-btn-primary" style={{ minHeight: "2.75rem" }}>
+                    <button type="submit" className="kf-btn-primary flex-1 sm:flex-none" style={{ minHeight: "2.75rem" }}>
                       Make Recipe
                     </button>
                   </form>
