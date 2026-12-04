@@ -43,6 +43,14 @@ export default async function NewInventoryItemPage() {
             <p className="text-xs text-gray-400 mt-1">Starts the weighted-average cost used to price recipes.</p>
           </div>
           <div>
+            <label className="kf-label">Unloading cost (ETB, total)</label>
+            <input type="number" step="0.01" name="unloadingCost" className="kf-input" placeholder="If paid" />
+            <p className="text-xs text-gray-400 mt-1">
+              Total cost to unload this delivery, not per unit — split across the quantity above and folded into the
+              cost used for recipes. Also logged as a Petty Cash expense automatically.
+            </p>
+          </div>
+          <div>
             <label className="kf-label">Est. Value per Unit (ETB)</label>
             <input type="number" step="0.01" name="estValuePerUnit" className="kf-input" />
           </div>
