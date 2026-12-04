@@ -46,6 +46,14 @@ export default async function NewFeedTypePage() {
             <input type="number" step="0.01" name="initialUnitCost" className="kf-input" placeholder="If you already have stock" />
           </div>
           <div>
+            <label className="kf-label">Unloading cost (ETB, total)</label>
+            <input type="number" step="0.01" name="unloadingCost" className="kf-input" placeholder="If paid" />
+            <p className="text-xs text-gray-400 mt-1">
+              Total cost to unload this delivery, not per unit — folded into the cost used for recipes and logged as a
+              Petty Cash expense automatically.
+            </p>
+          </div>
+          <div>
             <label className="kf-label">Est. Value per Unit (ETB)</label>
             <input type="number" step="0.01" name="estValuePerUnit" className="kf-input" />
           </div>
