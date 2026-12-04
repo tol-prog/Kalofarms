@@ -98,6 +98,15 @@ export const inventoryTransactions = pgTable("inventory_transactions", {
   // Price paid per unit for this specific receipt — prices fluctuate, so
   // this is asked for on every "add" and rolled into the item's avgUnitCost.
   unitCost: numeric("unit_cost", { precision: 14, scale: 4 }),
+  // Total unloading/offloading cost for this specific receipt (ETB, not
+  // per-unit) — e.g. paying porters/a truck to unload a delivery. Spread
+  // across `amount` and folded into the weighted-average cost alongside
+  // unitCost (see weightedAverageCost/recomputeAvgUnitCost in
+  // resources-actions.ts) so recipes price against the item's true landed
+  // cost, not just what was paid to the supplier. Also raised as its own
+  // Petty Cash expense in the same submission — see recordUnloadingCostExpense
+  // in petty-cash.ts.
+  unloadingCost: numeric("unloading_cost", { precision: 14, scale: 2 }),
   notes: text("notes"),
   createdByUserId: uuid("created_by_user_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
