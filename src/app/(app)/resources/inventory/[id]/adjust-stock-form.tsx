@@ -153,6 +153,24 @@ export function AdjustStockForm({
           </p>
         </div>
       )}
+
+      {type === "add" && (
+        <div>
+          <label className="kf-label">Unloading cost (ETB, total)</label>
+          <input
+            type="number"
+            step="0.01"
+            inputMode="decimal"
+            name="unloadingCost"
+            className="kf-input"
+            placeholder="If paid"
+          />
+          <p className="text-xs text-gray-400 mt-1">
+            Total cost to unload this delivery, not per unit — split across the amount above and folded into the cost
+            used for recipes. Also logged as a Petty Cash expense automatically, in this same save.
+          </p>
+        </div>
+      )}
       <div>
         {/* Feed only ever leaves as sold or used internally by Kalo, so
             this doubles as the buyer's name rather than a free note. */}
