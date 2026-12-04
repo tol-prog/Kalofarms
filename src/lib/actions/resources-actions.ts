@@ -472,6 +472,13 @@ export async function adjustInventory(
 
   // Convert quintals to kg for feed items stocked in kilograms.
   const kgItem = !!item && /kilogram|^kgs?$/i.test(item.unit);
+  // The selling price can be typed per kg (default) or per quintal. It is
+  // stored and compared per quintal.
+  const priceUnit: "quintal" | "kg" = str(formData, "priceUnit") === "quintal" ? "quintal" : "kg";
+  const typedPrice = salePrice ?? 0;
+  if (type === "sold" && kgItem && salePrice !== null && priceUnit === "kg") {
+    salePrice = round2(salePrice * KG_PER_QUINTAL);
+  }
   if ((type === "sold" || type === "feeding_consume") && kgItem && amountUnit === "quintal") {
     amount = round2(typedAmount * KG_PER_QUINTAL);
   }
@@ -480,7 +487,11 @@ export async function adjustInventory(
   if ((type === "sold" || type === "feeding_consume") && kgItem && !isConfirmed(formData)) {
     let unitWarning: string | null = null;
     if (type === "sold" && salePrice !== null) {
-      unitWarning = await checkSaleUnits({ itemId, typedAmount, unit: amountUnit, pricePerQuintal: salePrice });
+      unitWarning = await checkSaleUnits({ itemId, typedAmount, unit: amountUnit,
+        pricePerQuintal: salePrice,
+        typedPrice,
+        priceUnit: kgItem ? priceUnit : "quintal",
+      });
     } else if (amountUnit === "kg") {
       unitWarning = checkSmallKgQuantity(typedAmount);
     }
