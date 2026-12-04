@@ -58,6 +58,22 @@ export function ReceiveForm({
         <p className="text-xs text-gray-400 mt-1">Prices change — this updates the item&apos;s weighted-average cost.</p>
       </div>
       <div>
+        <label className="kf-label">Unloading cost (ETB, total)</label>
+        <input
+          type="number"
+          step="0.01"
+          min="0"
+          inputMode="decimal"
+          name="unloadingCost"
+          className="kf-input text-lg"
+          placeholder="0"
+        />
+        <p className="text-xs text-gray-400 mt-1">
+          Total to unload this delivery, not per unit — folded into the cost used for recipes and logged as a Petty
+          Cash expense automatically.
+        </p>
+      </div>
+      <div>
         <label className="kf-label">Notes</label>
         <input type="text" name="notes" className="kf-input" placeholder="e.g. supplier, delivery note #" />
       </div>
